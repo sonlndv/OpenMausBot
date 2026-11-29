@@ -298,6 +298,8 @@ function RoomContextMenu({
     }
     onClose();
   };
+  const editingDescription = admin && describing;
+  const save = editingDescription ? saveDescription : saveRename;
   return createPortal(
     <div
       data-room-menu
@@ -311,20 +313,20 @@ function RoomContextMenu({
       ref={roomRef}
       className={cn("fixed z-40 max-h-[calc(100dvh-1rem)] w-[228px] overflow-y-auto", MENU_SHEET, motion.className)} {...motion.exitProps}
     >
-      {canEdit && admin && describing ? (
+      {canEdit && (editingDescription || renaming) ? (
         <div className="flex items-center gap-1 px-2 py-1">
           <input
             autoFocus
-            value={descriptionDraft}
-            maxLength={120}
-            placeholder={t("sidebar.room.descriptionPlaceholder")}
-            aria-label={t("sidebar.room.descriptionAria", { name: group.name })}
+            value={editingDescription ? descriptionDraft : draft}
+            maxLength={editingDescription ? 120 : 100}
+            placeholder={editingDescription ? t("sidebar.room.descriptionPlaceholder") : undefined}
+            aria-label={editingDescription ? t("sidebar.room.descriptionAria", { name: group.name }) : t("sidebar.room.renameAria", { name: group.name })}
             onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setDescriptionDraft(event.target.value)}
+            onChange={(event) => (editingDescription ? setDescriptionDraft : setDraft)(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                saveDescription();
+                save();
               }
               if (event.key === "Escape") {
                 event.preventDefault();
@@ -335,8 +337,8 @@ function RoomContextMenu({
           />
           <button
             type="button"
-            onClick={saveDescription}
-            aria-label={t("sidebar.room.saveDescription")}
+            onClick={save}
+            aria-label={t(editingDescription ? "sidebar.room.saveDescription" : isBotChat ? "sidebar.room.saveChatName" : "sidebar.room.saveChannelName")}
             title={t("common.save")}
             className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
           >
@@ -345,54 +347,14 @@ function RoomContextMenu({
           <button
             type="button"
             onClick={onClose}
-            aria-label={t("common.cancel")}
+            aria-label={t(editingDescription ? "common.cancel" : isBotChat ? "sidebar.room.cancelChatRename" : "sidebar.room.cancelChannelRename")}
             title={t("common.cancel")}
             className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
           >
             <X size={15} />
           </button>
         </div>
-      ) : canEdit && (renaming ? (
-        <div className="flex items-center gap-1 px-2 py-1">
-          <input
-            autoFocus
-            value={draft}
-            maxLength={100}
-            aria-label={t("sidebar.room.renameAria", { name: group.name })}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                saveRename();
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
-              }
-            }}
-            className="min-w-0 flex-1 rounded-lg bg-raised px-2 py-1.5 text-[14px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-          />
-          <button
-            type="button"
-            onClick={saveRename}
-            aria-label={isBotChat ? t("sidebar.room.saveChatName") : t("sidebar.room.saveChannelName")}
-            title={t("common.save")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
-          >
-            <Check size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isBotChat ? t("sidebar.room.cancelChatRename") : t("sidebar.room.cancelChannelRename")}
-            title={t("common.cancel")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
-          >
-            <X size={15} />
-          </button>
-        </div>
-      ) : (
+      ) : canEdit && (
         <button
           role="menuitem"
           onClick={() => {
@@ -404,7 +366,7 @@ function RoomContextMenu({
           <Pencil size={16} className="text-ink-secondary" />
           {isBotChat ? t("sidebar.room.renameChat") : t("sidebar.room.renameChannel")}
         </button>
-      ))}
+      )}
       {canEdit && admin && !renaming && !describing && !isBotChat && (
         <button
           role="menuitem"
