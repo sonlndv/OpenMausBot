@@ -2489,7 +2489,6 @@
   "sidebar.bot.simple.markRead": "标记为已读",
   "sidebar.bot.simple.markUnread": "标记为未读",
   "sidebar.bot.simple.viewThreads": "查看对话",
-  "sidebar.bot.simple.mainThread": "主对话",
   "sidebar.bot.duplicate": "复制",
   "sidebar.bot.archive": "归档",
   "sidebar.bot.archiveAria": "归档 {name}",
