@@ -371,7 +371,7 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
   const revealOnClick = fileOutsideWorkspace === true && canRevealHostPath(shownPath) && revealHere;
   const [revealProblem, setRevealProblem] = useState("");
   if (!message) {
-    return <span title={t("chat.file.legacy")} className="break-words text-ink-secondary">{children}</span>;
+    return <span title={t("chat.file.legacy")} className="max-w-full min-w-0 break-all [overflow-wrap:anywhere] text-ink-secondary">{children}</span>;
   }
   // Only the desktop app probes; elsewhere the hook stays null and the link must stay usable.
   const probing = revealHere && canRevealHostPath(filePath) && fileOutsideWorkspace === null;
@@ -399,9 +399,9 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
   const pathTitle = preview.opens ? preview.label : revealOnClick ? t("attach.showInFolder") : t("chat.file.saveCopy");
 
   return (
-    <span dir="ltr" className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 [unicode-bidi:isolate]" {...revealMenu.targetProps(isPlaceId(message?.threadId) ? undefined : source)}>
+    <span dir="ltr" className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 [unicode-bidi:isolate]" {...revealMenu.targetProps(isPlaceId(message?.threadId) ? undefined : source)}>
       {revealMenu.menu}
-      <span className="file-action-row inline-flex max-w-full items-center gap-x-1.5">
+      <span className="file-action-row inline-flex min-w-0 max-w-full items-center gap-x-1.5">
         {preview.opens
           ? <SaveIconButton name={shownName} save={save} retryable={save.retryable} />
           : <FilePreviewButton path={filePath} shownPath={shownPath} name={shownName} message={message} />}
@@ -410,9 +410,9 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
           onClick={(event) => void pathAction(event)}
           disabled={!preview.opens && (save.state === "saving" || probing)}
           title={pathTitle}
-          className="inline-flex min-w-0 items-center gap-1 text-start text-accent underline decoration-accent/40 hover:decoration-accent disabled:cursor-wait touch:min-h-11 touch:min-w-11"
+          className="inline-flex max-w-full min-w-0 items-center gap-1 break-all [overflow-wrap:anywhere] text-start text-accent underline decoration-accent/40 hover:decoration-accent disabled:cursor-wait touch:min-h-11 touch:min-w-11"
         >
-          <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+          <span className="min-w-0 flex-1 break-all [overflow-wrap:anywhere]">{children}</span>
           {preview.opens ? (
             <Eye size={12} className="shrink-0" aria-hidden="true" />
           ) : probing ? (
@@ -441,7 +441,7 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
         </span>
       )}
       {save.state === "failed" && save.outsideWorkspace && (!revealOnClick || save.canOpenOutside) && (
-        <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[12px]">
+        <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 text-[12px]">
           <OutsideWorkspaceFile
             filePath={shownPath}
             onOpenOutside={save.canOpenOutside ? () => void save.save({ allowOutsideWorkspace: true }) : undefined}
