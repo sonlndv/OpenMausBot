@@ -96,9 +96,8 @@ export function MapComposer({ bots, teams, onTagged, onSent }: {
   const hint = text.trim() && !targets.botIds.length ? t("mapComposer.tagHint")
     : preview.chief ? t("mapComposer.willSendViaChief", { name: preview.chief.name }) : null;
 
-  return <>
-    <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-[620px]">
+  return (
+      <div className="relative mx-auto min-w-0 max-w-[620px] grow basis-80">
         {sent && (chief || names.length > 0) && <p role="status" className="mb-2 flex flex-wrap items-center gap-x-1 gap-y-0.5 rounded-xl bg-panel/95 px-3 py-1.5 text-[12px] text-ink-secondary shadow-sm ring-1 ring-hairline/50">
           {chief && <span>{t("mapComposer.sentViaChief", { name: chief.name })}{names.length > 0 ? " ·" : ""}</span>}
           {names.length > 0 && <span>{t("mapComposer.sentTo")}</span>}
@@ -141,6 +140,5 @@ export function MapComposer({ bots, teams, onTagged, onSent }: {
           {hint ?? (preview.botIds.length === 1 ? t("mapComposer.willSendOne") : t("mapComposer.willSend", { count: preview.botIds.length }))}
         </p>}
       </div>
-    </div>
-  </>;
+  );
 }

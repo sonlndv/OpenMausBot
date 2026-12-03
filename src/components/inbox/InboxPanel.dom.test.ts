@@ -128,12 +128,20 @@ describe("the inbox panel", () => {
     expect(listed()).toEqual([approvalRow.id, reportRow.id]);
   });
 
-  it("is a sheet at phone width", async () => {
+  it("keeps the sheet open for an answer and dismisses it when opening an active thread", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
     openInbox();
-    await mount(createElement(InboxPanel));
+    const working = { threadId: "rep-daily", title: "Daily digest", createdAt: 1, busy: true };
+    await mount(createElement(InboxPanel), [{ id: "reporter", name: "Reporter", tasks: [working] } as Bot]);
     expect(document.querySelector('[data-inbox-panel="sheet"]')).not.toBeNull();
     expect(document.querySelector('[data-inbox-panel="side"]')).toBeNull();
+    await click(`[data-inbox-row="${questionRow.id}"] button`);
+    expect(document.querySelector(`[data-inbox-reading="${questionRow.id}"]`)).not.toBeNull();
+    expect(currentInboxPanel().open).toBe(true);
+    await click('[aria-label="Back to the list"]');
+    await click('[data-inbox-active] [aria-label*="Daily digest"]');
+    expect(currentInboxPanel().open).toBe(false);
+    expect(dispatch).toHaveBeenCalledWith({ type: "switchTask", botId: "reporter", threadId: "rep-daily" });
   });
 
   it("shows a pinned conversation once, and counts none of its finished work", async () => {

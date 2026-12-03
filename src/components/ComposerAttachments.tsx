@@ -8,10 +8,13 @@ import {
   intakeFiles,
   imageBytesLeft,
   imageSlotsLeft,
+  isPrivateAttachmentPath,
   type Attachment,
+  type FileAttachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
 import { AttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
+import { DraftMarkdownDialog, isMarkdownFile } from "./HtmlFilePreview";
 import { CitationBadge } from "./CitationUI";
 import type { CitationAttachment } from "@/lib/citations";
 import { t } from "@/lib/i18n";
@@ -211,15 +214,7 @@ export function ComposerAttachments({
                 </div>
               </Chip>
             ) : (
-              <Chip key={a.id} label="FILE" title={a.path} onRemove={() => onRemove(a.id)}>
-                <div className="flex h-[76px] items-center gap-2">
-                  <FileIcon size={16} className="shrink-0 text-ink-secondary" />
-                  <div className="min-w-0">
-                    <div className="truncate text-[12px] text-ink">{a.name}</div>
-                    <div className="text-[11px] text-ink-tertiary">{sizeText(a.size)}</div>
-                  </div>
-                </div>
-              </Chip>
+              <DraftFileChip key={a.id} file={a} onRemove={() => onRemove(a.id)} />
             ),
           )}
         </div>
@@ -227,6 +222,23 @@ export function ComposerAttachments({
       {preview && <AttachmentPreviewDialog image={preview} onClose={() => setPreview(null)} />}
     </div>
   );
+}
+
+function DraftFileChip({ file, onRemove }: { file: FileAttachment; onRemove: () => void }) {
+  const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
+  const contents = <>
+    <FileIcon size={16} className="shrink-0 text-ink-secondary" />
+    <span className="min-w-0">
+      <span className="block truncate text-[12px] text-ink">{file.name}</span>
+      <span className="block text-[11px] text-ink-tertiary">{sizeText(file.size)}</span>
+    </span>
+  </>;
+  return <Chip label="FILE" title={file.path} onRemove={onRemove}>
+    {isMarkdownFile(file.name) && isPrivateAttachmentPath(file.path)
+      ? <button type="button" className="flex h-[76px] w-full items-center gap-2 rounded-lg text-start hover:bg-inset focus-visible:ring-2 focus-visible:ring-focus" aria-label={t("markdown.preview", { name: file.name })} onClick={event => setOpener(event.currentTarget)}>{contents}</button>
+      : <div className="flex h-[76px] items-center gap-2">{contents}</div>}
+    {opener && <DraftMarkdownDialog path={file.path} name={file.name} opener={opener} onClose={() => setOpener(null)} />}
+  </Chip>;
 }
 
 const CHIP_LABEL = { PASTED: "composer.chip.pasted", IMAGE: "composer.chip.image", FILE: "composer.chip.file" } as const;

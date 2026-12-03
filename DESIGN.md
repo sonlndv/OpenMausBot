@@ -48,7 +48,7 @@ where they belong instead of adding new places.
   to show. In a narrow bot chat, **Bots** opens the workspace list and **Threads**
   opens a dropdown directly below the title without moving or dimming the chat.
   Keep Bots, Threads and More the same height. The selected title takes one line with an ellipsis; dropdown rows show full titles.
-  The current thread is checked; **New thread** stays below the scrolling list for writers.
+  The current thread is checked. Unread threads keep their dot and accessible label in the picker. **New thread** stays below the scrolling list for writers.
   The profile stays in More. In wider windows, **New thread** (also ⌘T) sits
   at the end of the header or, with Thread tabs on, at the end of the tab strip.
   On iPhone and iPad, the reference surface is the installed Home Screen app.
@@ -153,7 +153,11 @@ Rules:
 - **Sentence case everywhere.** Titles, buttons, menu items and labels.
   No ALL CAPS labels and no Title Case.
 - **One line for titles and rows.** Truncate with `truncate` and keep the
-  full text reachable (a `title` or the opened view). Let body text wrap.
+  full text reachable. In the phone bot list, wrap thread names so a person can
+  distinguish two similar titles before using the row's actions.
+  On a phone, put the timestamp beneath the title. Keep the unread mark and
+  row actions visible. Renaming a thread offers Save and Cancel. Tapping
+  outside cancels the edit.
 - **Numbers that change in place** (timers, counts, usage) use
   `tabular-nums` so they don't jitter.
 
@@ -198,6 +202,9 @@ element's job and never a pixel value:
   36px avatar; every row hovers at `bg-ink/[0.06]`. The sidebar is 280px wide
   in both modes; pinned bots are 95 × 92px tiles with a 60px avatar. Pinned
   pages never join them: a bot's pages are in its bot panel's Library tab.
+  In an expanded bot, folders precede unfiled threads. Give the bot's list
+  room for up to five thread rows. Scroll within that list for older threads.
+  The limit belongs to the bot, not each folder or the separate Threads picker.
 - **A room is a feed of its threads** (no switch; a home older than 0.1.181,
   which lacks the feed's routes, keeps the single transcript). Each row is a
   thread's first line, its reply count, who replied and when; a row, a room

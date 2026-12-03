@@ -104,7 +104,7 @@ describe("sidebar bot threads", () => {
     }
   });
 
-  it("folds idle threads another bot opened into one collapsed group outside the six visible rows, and keeps one at work in view", () => {
+  it("folds idle threads another bot opened into one collapsed group while leaving working and unread threads in the list", () => {
     const openedBy = { botId: "pepper", name: "Pepper", at: 1 };
     const own = Array.from({ length: 7 }, (_, index) => ({ threadId: `own-${index}`, title: `Own ${index}`, createdAt: 10 + index, busy: false, activity: "idle" as const }));
     const helpers = [
@@ -120,7 +120,8 @@ describe("sidebar bot threads", () => {
     expect(markup).toContain('data-sidebar-thread-row="email"');
     expect(markup).not.toContain('data-sidebar-thread-row="pricing"');
     expect(markup).toContain('data-sidebar-thread-row="review"');
-    expect(markup).toContain("Show all 9 threads");
+    expect(markup).toContain('data-sidebar-thread-row="own-0"');
+    expect(markup).not.toContain("Show all");
     const searched = renderToStaticMarkup(threadList({ ...bot, threadId: "own-6", tasks: [...own, ...helpers] }, "pricing"));
     expect(searched).toContain('data-sidebar-thread-row="pricing"');
     expect(searched).not.toContain("data-sidebar-helper-threads");

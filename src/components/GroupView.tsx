@@ -453,6 +453,7 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
         members={members}
         paneTitle={paneTitle}
         simple={simpleHeader}
+        inForkPanel={inForkPanel}
         remoteClient={remoteClient}
         findOpen={findOpen}
         onToggleFind={() => setFindOpen((open) => !open)}

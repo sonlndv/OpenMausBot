@@ -63,7 +63,37 @@ describe("renaming a sidebar thread with an input method", () => {
   it("still saves on a plain Enter", () => {
     const { input, onRename } = startRenaming();
     press(input, "Enter");
+    expect(onRename).toHaveBeenCalledTimes(1);
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ threadId: "t1" }), "周报 ni");
+  });
+
+  it("keeps the draft when moving to Save, then commits it only once", () => {
+    const { onRename } = startRenaming();
+    const save = [...host.querySelectorAll("button")].find(button => button.textContent === "Save")!;
+    flushSync(() => save.focus());
+    expect(onRename).not.toHaveBeenCalled();
+    flushSync(() => save.click());
+    expect(onRename.mock.calls).toEqual([[expect.objectContaining({ threadId: "t1" }), "周报 ni"]]);
+    expect(host.querySelector("input")).toBeNull();
+  });
+
+  it("discards the draft when focus leaves the controls without taking focus back", () => {
+    const { onRename } = startRenaming();
+    const outside = document.createElement("button");
+    host.append(outside);
+    flushSync(() => outside.focus());
+    expect(document.activeElement).toBe(outside);
+    expect(host.querySelector("input")).toBeNull();
+    expect(host.querySelector("[data-sidebar-thread-row]")!.textContent).toBe("Weekly notes");
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it("discards the draft on an outside tap even without a focus change", () => {
+    const { onRename } = startRenaming();
+    flushSync(() => host.click());
+    expect(host.querySelector("input")).toBeNull();
+    expect(host.querySelector("[data-sidebar-thread-row]")!.textContent).toBe("Weekly notes");
+    expect(onRename).not.toHaveBeenCalled();
   });
 
   it("still cancels on a plain Escape", () => {
@@ -71,5 +101,6 @@ describe("renaming a sidebar thread with an input method", () => {
     press(input, "Escape");
     expect(onRename).not.toHaveBeenCalled();
     expect(host.querySelector("input")).toBeNull();
+    expect(host.querySelector("[data-sidebar-thread-row]")!.textContent).toBe("Weekly notes");
   });
 });

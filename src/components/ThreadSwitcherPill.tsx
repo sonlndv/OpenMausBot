@@ -9,6 +9,7 @@ import type { Bot } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
 import { ELEVATED_FLOAT, ELEVATED_HOVER } from "./elevated";
 import { Layer } from "./Layer";
+import { ThreadUnreadDot } from "./SidebarRowMarkers";
 import { openTabId, stripTabs, type ThreadTab } from "./thread-tabs";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus";
@@ -70,7 +71,8 @@ function ThreadDropdown({ anchor, bot, tabs, active, canWrite, id, onClose }: {
               onClose();
             }}
             className={cn(ROW, FOCUS, "shrink-0", selected && "bg-raised font-medium")}>
-            <span dir="auto" className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tabTitle(tab)}</span>
+            <span dir="auto" className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", tab.unread && "font-semibold")}>{tabTitle(tab)}</span>
+            {tab.unread && <ThreadUnreadDot />}
             {tab.working && <span role="img" aria-label={t("chat.activity.working")} className="size-2 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none" />}
             {tab.pinned && <Pin size={15} role="img" aria-label={t("task.pinned")} className="shrink-0 text-ink-tertiary" />}
             {selected && <Check size={18} aria-hidden="true" className="shrink-0 text-accent" />}

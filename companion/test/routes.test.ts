@@ -15,6 +15,7 @@ describe("credentials", () => {
       error: "pair this device from Remote access settings on the host computer",
     });
     expect(ask("POST", "/api/files", false)?.status).toBe(401);
+    expect(ask("GET", "/api/files/draft-preview", false)?.status).toBe(401);
   });
 
   it("lets anyone curl liveness — it is the unauthenticated smoke test", () => {
@@ -113,6 +114,7 @@ describe("what the app may do", () => {
     ["GET", "/api/attachments/voice-note-1.wav"],
     ["DELETE", "/api/attachments/3f2c9a1e-photo.jpg"],
     ["POST", "/api/files"],
+    ["GET", "/api/files/draft-preview"],
     ["GET", "/api/tts/voices"],
     ["POST", "/api/tts/prepare"],
     ["POST", "/api/tts/speak"],

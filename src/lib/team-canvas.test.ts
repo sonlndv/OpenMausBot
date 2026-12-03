@@ -48,10 +48,15 @@ describe("team canvas geometry", () => {
     expect(left).toBeGreaterThanOrEqual(40);
   });
 
-  it("clamps fit scale and handles empty layouts", () => {
+  it("fits the whole department even when the canvas is smaller than its usual padding", () => {
     const tile = { key: "A", x: 40, y: 40, width: 276, height: 210 };
     expect(fitTeams([tile], 1000, 1000).scale).toBe(1);
-    expect(fitTeams([tile], 50, 50).scale).toBe(0.3);
+    const small = fitTeams([tile], 50, 50);
+    expect(small.scale).toBeGreaterThan(0);
+    expect(small.x + tile.x * small.scale).toBeGreaterThan(0);
+    expect(small.x + (tile.x + tile.width) * small.scale).toBeLessThan(50);
+    expect(small.y + tile.y * small.scale).toBeGreaterThan(0);
+    expect(small.y + (tile.y + tile.height) * small.scale).toBeLessThan(50);
     expect(fitTeams([], 900, 700)).toEqual({ x: 0, y: 0, scale: 1 });
   });
 

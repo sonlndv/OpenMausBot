@@ -2,7 +2,9 @@ import { emptyPane, paneIds, placePane, presetLayout, type PaneEdge, type PanePr
 import { api } from "./api";
 import { loadFullThread } from "./message-history";
 import { optimisticMessageId, optimisticUserMessage } from "./optimistic-send";
+import { visibleMessages } from "./snapshot-navigation";
 import type { Action, AppState, BotAnnouncement, Group, Message } from "./store";
+import { branchLeafFrom } from "../../shared/conversation-branch";
 
 export interface ForkPanelState {
   kind: "bot" | "group";
@@ -161,7 +163,11 @@ export function reduceForkPanel(state: AppState, action: ForkPanelAction): AppSt
       const loaded = new Set(action.messages.map((message) => message.id));
       const messages = [...action.messages.map((message) => live.get(message.id) ?? message),
         ...panel.messages.filter((message) => !loaded.has(message.id))];
-      return updatePanel(state, { ...panel, messages, activeLeafId: panel.activeLeafId ?? action.activeLeafId,
+      const focus = state.focusMessage;
+      const activeLeafId = panel.activeLeafId ?? action.activeLeafId;
+      const jump = panel.kind === "bot" && focus?.threadId === panel.threadId && !focus.consumed ? focus.messageId : null;
+      const offBranch = jump && loaded.has(jump) && !visibleMessages({ messages, activeLeafId }).some(message => message.id === jump);
+      return updatePanel(state, { ...panel, messages, activeLeafId: offBranch ? branchLeafFrom(messages, jump) : activeLeafId,
         loading: false, loadFailed: false });
     }
     case "forkPanelLoadFailed": {

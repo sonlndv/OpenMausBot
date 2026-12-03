@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowRight, BookOpen, Brain, Crown, MessageCircle, Minus, Monitor, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { api, openBot, useStore, type Bot } from "@/state/store";
 import { teamBotName, useTeamPeople } from "@/state/team-people";
@@ -100,7 +100,7 @@ function currentActivity(bot: Bot | undefined, instances: ReturnType<typeof useS
   return bot.tasks?.find((task) => task.busy && task.threadId !== bot.threadId && task.title.trim())?.title;
 }
 
-export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemory, onEditTeam, onDeleteTeam, onComputer, onComputerDrop, onTeamComputer, teamComputers = {}, connectedBotIds = [], computers = NO_COMPUTERS, computerFrames = {}, onOpenComputer, taggedBotIds = [], sent, bottomInset = 0, settling = false, edges = NO_EDGES }: {
+export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemory, onEditTeam, onDeleteTeam, onComputer, onComputerDrop, onTeamComputer, teamComputers = {}, connectedBotIds = [], computers = NO_COMPUTERS, computerFrames = {}, onOpenComputer, taggedBotIds = [], sent, children, settling = false, edges = NO_EDGES }: {
   sections: TeamMapSection<Bot>[];
   canManage: boolean;
   onMove: (bot: Bot, destination: string) => Promise<boolean | void>;
@@ -122,8 +122,7 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
   taggedBotIds?: string[];
   /** Bots a message from the map just went to; `key` changes with every send. */
   sent?: { botIds: string[]; key: number } | null;
-  /** Height covered at the bottom (the map composer): fitting keeps the teams above it. */
-  bottomInset?: number;
+  children?: ReactNode;
   /** Something that changes the layout, such as the computers drawn beside the bots, is still loading. */
   settling?: boolean;
   /** Who hands work to whom: each one is drawn as a line between the two cards. */
@@ -164,9 +163,10 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
     return { sizes, columns: bestColumns(sizes, { width: Math.round(viewportSize.width / 200) * 200, height: Math.round(viewportSize.height / 200) * 200 }) };
   }, [geometries, sections, viewportSize]);
   const tiles = useMemo(() => layoutTeams(sections, positions, columnsFor), [sections, positions, columnsFor]);
+  const minZoom = useMemo(() => Math.min(0.3, fitTeams(tiles, viewportSize.width, viewportSize.height).scale), [tiles, viewportSize]);
   const handoffs = useMemo(() => handoffLines(edges, botCardBoxes(sections, tiles, geometries, botOrders)), [edges, sections, tiles, geometries, botOrders]);
-  const current = useRef({ view, positions, tiles, selectedId: state.selectedId, settingsOpen: state.settingsOpen, bottomInset });
-  current.current = { view, positions, tiles, selectedId: state.selectedId, settingsOpen: state.settingsOpen, bottomInset };
+  const current = useRef({ view, positions, tiles, selectedId: state.selectedId, settingsOpen: state.settingsOpen });
+  current.current = { view, positions, tiles, selectedId: state.selectedId, settingsOpen: state.settingsOpen };
 
   // Keyed to the workspace's identity, so switching hosted workspaces never shares a layout.
   useEffect(() => {
@@ -212,7 +212,7 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
   };
   const fit = useCallback(() => {
     const bounds = viewport.current?.getBoundingClientRect();
-    if (bounds) setView(fitTeams(current.current.tiles, bounds.width, Math.max(200, bounds.height - current.current.bottomInset)));
+    if (bounds) setView(fitTeams(current.current.tiles, bounds.width, bounds.height));
   }, []);
   useEffect(() => {
     const timer = window.setTimeout(() => setSettleLimitReached(true), SETTLE_LIMIT_MS);
@@ -261,7 +261,7 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
       const previous = current.current.view;
       const bounds = element.getBoundingClientRect();
       if (event.ctrlKey || event.metaKey) {
-        const scale = Math.min(1.5, Math.max(0.3, previous.scale * Math.exp(-event.deltaY * 0.006)));
+        const scale = Math.min(1.5, Math.max(minZoom, previous.scale * Math.exp(-event.deltaY * 0.006)));
         setView(zoomAt(previous, scale, { x: event.clientX - bounds.left, y: event.clientY - bounds.top }));
       } else {
         const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1;
@@ -270,7 +270,7 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
-  }, []);
+  }, [minZoom]);
 
   const start = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !event.isPrimary || gesture.current) return;
@@ -360,7 +360,7 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
   };
   const zoom = (factor: number) => {
     const bounds = viewport.current?.getBoundingClientRect();
-    if (bounds) setView(zoomAt(view, Math.max(0.3, Math.min(1.5, view.scale * factor)), { x: bounds.width / 2, y: bounds.height / 2 }));
+    if (bounds) setView(zoomAt(view, Math.max(minZoom, Math.min(1.5, view.scale * factor)), { x: bounds.width / 2, y: bounds.height / 2 }));
   };
   const botById = new Map(sections.flatMap((section) => [...section.chiefs, ...section.members]).map((bot) => [bot.id, bot] as const));
   const computerById = new Map(computers.map((computer) => [computer.id, computer] as const));
@@ -376,7 +376,8 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
       ? t("canvas.arrangeBot", { name: dragged.bot.name, team: dropSection.name }) : t("canvas.moveBot", { name: dragged.bot.name, team: dropSection.name })
       : null;
 
-  return <div ref={viewport} role="region" aria-label={t("canvas.region")} tabIndex={0} data-team-canvas
+  return <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+  <div ref={viewport} role="region" aria-label={t("canvas.region")} tabIndex={0} data-team-canvas
     className="relative min-h-0 flex-1 touch-none overflow-clip outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40"
     style={{ backgroundImage: "radial-gradient(circle, color-mix(in srgb, var(--color-ink-secondary) 18%, transparent) 1px, transparent 1px)", backgroundSize: `${24 * view.scale}px ${24 * view.scale}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
     onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event)} onPointerCancel={(event) => finish(event, true)}
@@ -412,7 +413,7 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
       if (!keyboardFocus.current || !(event.target instanceof HTMLElement) || !event.target.closest("[data-canvas-world]")) return;
       const bounds = event.currentTarget.getBoundingClientRect(), target = event.target.getBoundingClientRect();
       const dx = target.left < bounds.left + 16 ? bounds.left + 16 - target.left : target.right > bounds.right - 16 ? bounds.right - 16 - target.right : 0;
-      const dy = target.top < bounds.top + 16 ? bounds.top + 16 - target.top : target.bottom > bounds.bottom - 70 ? bounds.bottom - 70 - target.bottom : 0;
+      const dy = target.top < bounds.top + 16 ? bounds.top + 16 - target.top : target.bottom > bounds.bottom - 16 ? bounds.bottom - 16 - target.bottom : 0;
       if (dx || dy) setView((previous) => ({ ...previous, x: previous.x + dx, y: previous.y + dy }));
     }}
     onClickCapture={(event) => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); } }}
@@ -531,16 +532,18 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
       <span className="flex items-center gap-2"><BotAvatar bot={dragged.bot} size={24} animated={false} />{dragged.bot.name}</span>
       {dropHint && <p className="mt-1 text-[10px] text-ink-secondary">{dropHint}</p>}
     </div>}
-    <div className="pointer-events-none absolute inset-x-5 bottom-5 flex items-end justify-between gap-3">
-      <div className="min-w-0 rounded-lg bg-app/90 px-2 py-1.5 text-[11px] text-ink-secondary">
-        {!bottomInset && <p className="max-sm:hidden">{t("canvas.hint")}</p>}
-        <p role="status" aria-live="polite" className="max-w-[440px]">{dropHint ?? announcement}</p>
-      </div>
-      <div className="pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-xl border border-hairline/60 bg-panel p-1 shadow-sm">
-        <button className={iconButton} aria-label={t("canvas.zoomOut")} onClick={() => zoom(1 / 1.2)}><Minus size={15} /></button>
-        <button className="min-w-12 rounded-md px-1 py-2 text-[11px] tabular-nums text-ink-secondary hover:bg-control" aria-label={t("canvas.fit")} title={t("canvas.fitHint")} onClick={fit}>{Math.round(view.scale * 100)}%</button>
-        <button className={iconButton} aria-label={t("canvas.zoomIn")} onClick={() => zoom(1.2)}><Plus size={15} /></button>
-      </div>
+    <div className="pointer-events-none absolute inset-x-5 bottom-5 text-[12px] text-ink-secondary">
+      {!children && <p className="max-sm:hidden">{t("canvas.hint")}</p>}
+      <p role="status" aria-live="polite" className="w-fit max-w-full rounded-lg bg-app/90 px-2 py-1 empty:p-0">{dropHint ?? announcement}</p>
     </div>
+  </div>
+  <div className="flex shrink-0 flex-wrap items-end justify-end gap-2 px-4 pb-4 pt-2">
+    {children}
+    <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-hairline/60 bg-panel p-1">
+      <button className={cn(iconButton, "touch:size-11")} aria-label={t("canvas.zoomOut")} onClick={() => zoom(1 / 1.2)}><Minus size={16} aria-hidden="true" /></button>
+      <button className="h-9 min-w-12 rounded-md px-1 text-[12px] tabular-nums text-ink-secondary hover:bg-control touch:h-11" aria-label={t("canvas.fit")} title={t("canvas.fitHint")} onClick={fit}>{Math.round(view.scale * 100)}%</button>
+      <button className={cn(iconButton, "touch:size-11")} aria-label={t("canvas.zoomIn")} onClick={() => zoom(1.2)}><Plus size={16} aria-hidden="true" /></button>
+    </div>
+  </div>
   </div>;
 }

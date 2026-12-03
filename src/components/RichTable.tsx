@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Check, Copy, Download, Maximize2, Search, WrapText, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { copyText } from "@/lib/copy-text";
 import { columnMinimums, fitsColumns } from "@/lib/table-fit";
 import { cn } from "@/lib/cn";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { usePreviewDialogBack } from "@/hooks/use-phone-back";
 
 export interface TableCell { text: string; content?: ReactNode; align?: TableAlign; vAlign?: "top" | "middle" | "bottom" }
 export type TableAlign = "left" | "center" | "right" | "start" | "end";
@@ -24,23 +25,26 @@ export interface RichTableProps {
 }
 
 /** The native modal supplies focus containment, Escape, an inert background and focus restoration. */
-export function TableDialog({ title, onClose, children, returnFocus, className }: { title: string; onClose: () => void; children: ReactNode; returnFocus: HTMLElement | null; className?: string }) {
+export function TableDialog({ title, onClose, children, returnFocus, documentPreview = false }: { title: string; onClose: () => void; children: ReactNode; returnFocus: HTMLElement | null; documentPreview?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  usePreviewDialogBack(onClose);
+  useLayoutEffect(() => {
     const dialog = ref.current!;
+    // Safari doesn't focus tapped buttons. Don't let the native dialog remember an editor and reopen its keyboard.
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     dialog.showModal();
-    return () => { dialog.close(); if (returnFocus?.isConnected) returnFocus.focus(); };
+    return () => { dialog.close(); if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); };
   }, [returnFocus]);
   return createPortal(
     <dialog ref={ref} aria-labelledby={id} onCancel={onClose} onClose={onClose}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
-      className={cn("m-auto flex max-h-[94dvh] w-[min(96vw,1400px)] max-w-none flex-col overflow-hidden rounded-2xl border border-hairline bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/55", className)}>
+      className={cn("m-auto max-h-[94dvh] w-[min(96vw,1400px)] max-w-none flex-col overflow-hidden rounded-2xl border border-hairline bg-panel p-0 text-ink shadow-2xl open:flex backdrop:bg-black/55", documentPreview && "file-preview-dialog h-[94dvh]")}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline/40 px-4 py-3">
         <h2 id={id} className="min-w-0 truncate text-sm font-medium">{title}</h2>
-        <button type="button" autoFocus onClick={onClose} className="table-action" aria-label={t("table.close")}><X size={16} /></button>
+        <button type="button" onClick={onClose} className="table-action" aria-label={documentPreview ? `${t("attach.besideClose")}: ${title}` : t("table.close")}><X size={16} /></button>
       </header>
-      <div className="min-h-0 overflow-auto p-3 sm:p-5">{children}</div>
+      <div className={cn("min-h-0 overflow-auto p-3 sm:p-5", documentPreview && "flex flex-1 flex-col")}>{children}</div>
     </dialog>, document.body,
   );
 }

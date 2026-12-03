@@ -1,11 +1,12 @@
 import { userError } from "../user-errors.ts";
 import { basename, join } from "node:path";
+import { realpath } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 
 import type { BotsResponse, SearchResponse, WireBot, WireGroup } from "../../shared/wire.ts";
 import { NO_SUCH_BOT } from "../../shared/bot-read.ts";
 import { closeUnfinishedCodeFence } from "../../shared/markdown-code-fence.ts";
-import { KEPT_ORIGINALS_DIR, keptOriginal } from "../attachment-originals.ts";
+import { isKeptDocumentName, KEPT_ORIGINALS_DIR, keptOriginal } from "../attachment-originals.ts";
 import {
   ATTACHMENTS_DIR, attachmentStorageUsage, clearAttachments, deleteAttachment, extensionForMime, FILE_MAX_BYTES, IMAGE_MAX_BYTES,
   parseAudioRange, readAttachment, saveFile, saveImageUpload, validateAttachmentUploadId, type SavedAttachment,
@@ -471,6 +472,27 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
         req.resume();
         throw error;
       }
+    }
+
+    // A draft has no message grant. Only its uploader may preview the unsent Markdown, by generated name.
+    if (method === "GET" && path === "/api/files/draft-preview") {
+      const name = url.searchParams.get("name") ?? "";
+      if (!name.endsWith(".md") || !isKeptDocumentName(name) || !deps.uploads.owns(auth, name) || deps.attachmentInUse(name)) {
+        return json(res, 404, { error: "no such attachment" });
+      }
+      const stored = join(ATTACHMENTS_DIR, name);
+      const kept = keptOriginal(stored, ATTACHMENTS_DIR);
+      const root = kept ? KEPT_ORIGINALS_DIR : ATTACHMENTS_DIR;
+      const file = await openMessageFile(kept ?? stored, [root], MESSAGE_FILE_MAX_BYTES);
+      try {
+        if (file.path !== join(await realpath(root), name)) return json(res, 404, { error: "no such attachment" });
+        res.writeHead(200, { "content-type": "text/plain", "content-length": file.bytes, "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
+        if (!file.bytes) return res.end();
+        await pipeline(file.handle.createReadStream({ end: file.bytes - 1 }), res);
+      } finally {
+        await file.handle.close();
+      }
+      return;
     }
 
     // Not under /api/attachments/: that GET is open to clients. This path keeps the default admin scope.

@@ -84,11 +84,19 @@ export function useHtmlPreview(path: string, name: string, message?: MessageAtta
       setOpen(true);
     },
     dialog: kind && open && message
-      ? <TableDialog className="file-preview-dialog" title={name} returnFocus={opener.current} onClose={() => setOpen(false)}>
-        <FilePreviewContent kind={kind} path={path} shownPath={shownPath} name={name} message={message} />
+      ? <TableDialog documentPreview title={name} returnFocus={opener.current} onClose={() => setOpen(false)}>
+        <FilePreviewContent kind={kind} path={path} shownPath={shownPath} name={name} message={message} fill />
       </TableDialog>
       : null,
   };
+}
+
+export function DraftMarkdownDialog({ path, name, opener, onClose }: { path: string; name: string; opener: HTMLButtonElement; onClose: () => void }) {
+  return <TableDialog documentPreview title={name} returnFocus={opener} onClose={onClose}>
+    <MarkdownPreviewBoundary><Suspense fallback={<div role="status">{t("markdown.loading")}</div>}>
+      <MarkdownFileContent path={path} name={name} draft fill />
+    </Suspense></MarkdownPreviewBoundary>
+  </TableDialog>;
 }
 
 /** A file's preview, in the dialog or in the pane beside the chat, which it fills. */

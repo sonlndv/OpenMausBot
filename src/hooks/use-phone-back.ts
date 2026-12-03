@@ -1,8 +1,29 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "./use-stable-callback";
 
 /** Each entry the hook adds keeps its place above the start in its history state, so a press can tell Back from Forward. */
 const ENTRY = "ombPhoneBack";
+
+// Dialogs can nest (for example, a table inside a Markdown document).
+const dialogs: Array<() => void> = [];
+const listeners = new Set<() => void>();
+const dialogDepth = () => dialogs.length;
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+export function usePreviewDialogBack(onClose: () => void): void {
+  const close = useStableCallback(onClose);
+  useLayoutEffect(() => {
+    dialogs.push(close);
+    for (const listener of listeners) listener();
+    return () => {
+      dialogs.splice(dialogs.indexOf(close), 1);
+      for (const listener of listeners) listener();
+    };
+  }, [close]);
+}
 
 function entryOf(state: unknown): number | undefined {
   const entry = typeof state === "object" && state !== null ? (state as Record<string, unknown>)[ENTRY] : undefined;
@@ -26,10 +47,12 @@ export function usePhoneBack(enabled: boolean, steps: number, back: () => void):
   const [start] = useState(() => entryOf(window.history.state) ?? 0);
   const added = useRef(start);
   const ownPops = useRef(0);
-  const stepBack = useStableCallback(back);
+  useSyncExternalStore(subscribe, dialogDepth, dialogDepth);
+  const stepBack = useStableCallback(() => (dialogs.at(-1) ?? back)());
   const [, redraw] = useReducer((draws: number) => draws + 1, 0);
   useEffect(() => {
-    const wanted = enabled ? steps : 0;
+    // A dismissed dialog has unregistered in layout cleanup, even if this render still saw the old depth.
+    const wanted = enabled ? steps + dialogDepth() : 0;
     if (wanted > added.current) {
       // While the app's own step back is still on its way, the current entry is the one it leaves, not the start.
       if (added.current === 0 && ownPops.current === 0) window.history.replaceState(withEntry(0), "", window.location.href);

@@ -8,7 +8,6 @@ vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof 
 
 const { BotThreadList, botRowProps } = await import("./Sidebar");
 
-// The short thread list keeps the six newest open threads, across folders and loose ones.
 const loose = Array.from({ length: 7 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index }));
 const bot = (filed: NonNullable<Bot["tasks"]>): Bot => ({
   id: "maus", threadId: "loose-6", name: "Maus", title: "", description: "", notifications: true,
@@ -20,25 +19,23 @@ const render = (value: Bot, query = "") => renderToStaticMarkup(createElement(Bo
   ...botRowProps(initialState, vi.fn(), value, { density: "comfortable", query, onMenu: vi.fn() }), selected: true,
 }));
 
-describe("an open folder whose threads are older than the short list", () => {
+describe("folder and loose threads share one list", () => {
   const older = [
     { threadId: "filed-1", title: "Filed chat 1", createdAt: 1, projectId: "folder" },
     { threadId: "filed-2", title: "Filed chat 2", createdAt: 2, projectId: "folder" },
   ];
 
-  it("offers Show all inside the folder instead of showing nothing", () => {
+  it("lists even the oldest filed chats before newer loose ones, without a history action", () => {
     const html = render(bot(older));
-    expect(html).not.toContain("Filed chat");
-    expect(html).toContain('data-sidebar-folder-show-all="folder"');
+    const ids = [...html.matchAll(/data-sidebar-thread-row="([^"]+)"/g)].map((match) => match[1]);
+    expect(ids).toEqual(["filed-2", "filed-1", ...loose.map((task) => task.threadId).reverse()]);
+    expect(html).not.toContain("Show all");
   });
 
-  it("does not offer it when every thread in the folder is already listed", () => {
-    const html = render(bot([{ threadId: "filed-new", title: "Filed new", createdAt: 1_000, projectId: "folder" }]));
-    expect(html).toContain("Filed new");
-    expect(html).not.toContain("data-sidebar-folder-show-all");
-  });
-
-  it("does not offer it while searching, which already lists every match", () => {
-    expect(render(bot(older), "Filed")).not.toContain("data-sidebar-folder-show-all");
+  it("searches older matches without displaying unrelated loose chats", () => {
+    const html = render(bot(older), "Filed");
+    expect(html).toContain("Filed chat 1");
+    expect(html).toContain("Filed chat 2");
+    expect(html).not.toContain("Loose chat");
   });
 });

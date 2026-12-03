@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { MessageSquare, Search, SunMoon, Users } from "lucide-react";
 import { BotAvatar } from "./Avatar";
 import { api, openBot } from "@/state/store";
@@ -31,27 +31,36 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
   useActiveLocale();
   const showThreads = useShowThreads();
-  const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const open = opener !== null;
   const [query, setQuery] = useState("");
   const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
   const [cursor, setCursor] = useState(0);
   const selectedRef = useRef<HTMLButtonElement>(null);
+  const dismiss = useCallback(() => {
+    setOpener(null);
+    opener?.focus({ preventScroll: true });
+  }, [opener]);
 
   useEffect(() => {
+    const onOpen = () => {
+      const active = document.activeElement;
+      setOpener(previous => previous ?? (active instanceof HTMLElement ? active : document.body));
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        setOpen((o) => !o);
+        if (open) dismiss();
+        else onOpen();
       }
     };
-    const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
     window.addEventListener(OPEN_EVENT, onOpen);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener(OPEN_EVENT, onOpen);
     };
-  }, []);
+  }, [dismiss, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,7 +128,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
     } else {
       dispatch({ type: "select", id: entry.group.id });
     }
-    setOpen(false);
+    setOpener(null);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -127,7 +136,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      setOpen(false);
+      dismiss();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       setCursor(entries.length ? (selected + 1) % entries.length : 0);
@@ -165,7 +174,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-6 pt-[14vh] [:root[data-skin=daylight]_&]:bg-black/[0.18]"
-      onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); dismiss(); } }}
       onKeyDown={onKeyDown}
     >
       <div

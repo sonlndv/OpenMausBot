@@ -11,6 +11,10 @@ export function rowSurface(selected: boolean): string {
 /** The conversation the chat window has open: the same plain fill as a selected row. */
 export const rowSelectedSurface = "bg-raised";
 
+export function ThreadUnreadDot() {
+  return <span role="img" aria-label={t("task.unread")} className="size-2 shrink-0 self-center rounded-full bg-accent" />;
+}
+
 export type RowActivity = "working" | "failed" | "teammate" | "queued";
 
 const ACTIVITY = {

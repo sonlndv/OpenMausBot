@@ -11,6 +11,7 @@ import { openRoomPanel } from "@/lib/room-panel";
 import { chosenResponder, responderChoice, responderTitle } from "@/lib/room-responder";
 import { busyPlaceOf, roomSpeakerIds } from "@/lib/room-threads";
 import { formatTokens } from "@/lib/usage";
+import { localizedTaskTitle } from "@/lib/task-title";
 import { useStore, type Bot, type Group } from "@/state/store";
 import type { RoomQueueEntry } from "../../shared/wire";
 import { BotAvatar } from "./Avatar";
@@ -18,6 +19,7 @@ import { RoomContextBadge } from "./ContextWarning";
 import { ConversationTurnLimit } from "./ConversationTurnLimit";
 import { useCaptionChrome } from "./DesktopCapabilities";
 import { ExportTranscriptMenu } from "./ExportTranscriptMenu";
+import { ForkOriginLink } from "./ForkMessage";
 import { RoomHeaderCallButton } from "./GroupCallView";
 import { GroupUsageChip } from "./GroupUsageChip";
 import { PinnedMessagesMenu, pinnedPreview } from "./PinnedMessagesMenu";
@@ -138,6 +140,7 @@ export function RoomHeader({
   onOpenMembers,
   membersTriggerRef,
   feed = false,
+  inForkPanel = false,
 }: {
   group: Group;
   members: Bot[];
@@ -152,6 +155,7 @@ export function RoomHeader({
   /** Above the room's feed of threads: what belongs to one thread (who has it open, its pin, find, its export and the
    * thread picker) is in that thread's own view beside it. */
   feed?: boolean;
+  inForkPanel?: boolean;
 }) {
   const { dragProps: headerDragProps, noDragStyle: headerNoDragStyle } = useCaptionChrome();
   const { state, dispatch } = useStore();
@@ -169,6 +173,11 @@ export function RoomHeader({
   const membersLabel = members.length === 1
     ? t("room.members.ariaOne")
     : t("room.members.ariaMany", { count: members.length });
+  const thread = !feed && !paneTitle && !group.dm && !inForkPanel ? group.tasks?.find(task => task.threadId === group.threadId) : undefined;
+  const threadHeading = thread && <div className="min-w-0 md:hidden">
+    <h2 dir="auto" className="text-sm font-semibold leading-5 text-ink [overflow-wrap:anywhere]">{localizedTaskTitle(thread.title)}</h2>
+    {thread.origin && <ForkOriginLink kind="group" ownerId={group.id} tasks={group.tasks} origin={thread.origin} />}
+  </div>;
   if (simple) {
     const more = members.length - SIMPLE_FACES;
     return (
@@ -188,6 +197,7 @@ export function RoomHeader({
               <span className="truncate text-[15px] font-semibold text-ink">{group.name}</span>
               <ChevronRight size={14} aria-hidden="true" className="-ml-1 w-0 shrink-0 text-ink-secondary opacity-0 transition-[width,margin,opacity] duration-150 group-hover:ml-0 group-hover:w-3.5 group-hover:opacity-100 group-focus-visible:ml-0 group-focus-visible:w-3.5 group-focus-visible:opacity-100" />
             </button>
+            {threadHeading}
             {group.description && <p className="max-w-full truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>
           <div data-roomhead-controls className="flex shrink-0 items-center gap-1.5">
@@ -246,6 +256,7 @@ export function RoomHeader({
                 <span className="truncate text-[15px] font-semibold text-ink">{group.name}</span>
                 {picker}
               </div>
+              {threadHeading}
               {group.description && <p className="truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
             </div>
           )}

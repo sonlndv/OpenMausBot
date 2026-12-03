@@ -61,6 +61,27 @@ const WIDGETS_WITH_OWN_ARROW_KEYS = '[role="menu"], [role="menubar"], [role="lis
 const gapBelow = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 const atEndOf = (el: HTMLElement | null) => !el || gapBelow(el) < BOTTOM_FOLLOW_THRESHOLD;
 
+interface ReadingLine { range: Range; offset: number; width: number }
+
+// A pixel offset within a long message points at different words after its lines wrap.
+// Keep a caret range in the visible text, without changing the selection or focusing it.
+function readingLine(scroller: HTMLElement, transcript: HTMLElement): ReadingLine | null {
+  const view = scroller.getBoundingClientRect();
+  const x = view.left + view.width / 2, y = view.top + Math.min(48, view.height / 2);
+  const doc = transcript.ownerDocument;
+  let range = doc?.caretRangeFromPoint?.(x, y);
+  if (!range) {
+    const caret = doc?.caretPositionFromPoint?.(x, y);
+    if (!caret) return null;
+    range = doc.createRange();
+    range.setStart(caret.offsetNode, caret.offset);
+    range.collapse(true);
+  }
+  if (range.startContainer.nodeType !== Node.TEXT_NODE || !transcript.contains(range.startContainer)) return null;
+  const rect = range.getBoundingClientRect();
+  return rect.height && rect.bottom > view.top && rect.top < view.bottom ? { range, offset: rect.top - view.top, width: scroller.clientWidth } : null;
+}
+
 interface TranscriptVisit {
   key: string;
   follow: TranscriptFollow;
@@ -278,6 +299,8 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   }, [followEvent]);
 
   const recordFrame = useRef(false);
+  const line = useRef<ReadingLine | null>(null);
+  useLayoutEffect(() => { line.current = null; }, [transcriptKey]);
   const recordPosition = () => {
     if (recordFrame.current) return;
     recordFrame.current = true;
@@ -285,7 +308,14 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
       recordFrame.current = false;
       const el = scrollRef.current, list = transcriptRef.current, key = followNow.current.key;
       if (!el || !list || key !== windowRef.current.key) return;
-      if (followRef.current || nearEnd()) return rememberTranscriptPosition(key, { atEnd: true });
+      if (followRef.current || nearEnd()) {
+        line.current = null;
+        return rememberTranscriptPosition(key, { atEnd: true });
+      }
+      // ResizeObserver will restore the old-width line before recording a new one.
+      if (!line.current || line.current.width === el.clientWidth || !list.contains(line.current.range.startContainer)) {
+        line.current = readingLine(el, list);
+      }
       const top = topRow(el, list);
       if (top) rememberTranscriptPosition(key, { atEnd: false, ...top, windowStart: windowRef.current.start, windowEnd: windowRef.current.end });
     });
@@ -297,7 +327,15 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
   }, [followEvent]);
   const onTranscriptResize = useCallback(() => {
     const el = scrollRef.current;
-    if (el && !followBottomGrowth(el, followRef.current, smoothFollow())) noteLeftEnd();
+    if (!el || followBottomGrowth(el, followRef.current, smoothFollow())) return;
+    const held = line.current;
+    if (held && held.width !== el.clientWidth) {
+      if (held.range.startContainer.nodeType === Node.TEXT_NODE && transcriptRef.current?.contains(held.range.startContainer)) {
+        el.scrollTop += held.range.getBoundingClientRect().top - el.getBoundingClientRect().top - held.offset;
+        held.width = el.clientWidth;
+      } else line.current = null;
+    }
+    noteLeftEnd();
   }, [noteLeftEnd, smoothFollow]);
   useBottomFollowResize(scrollRef, transcriptRef, transcriptShown ? transcriptKey : null, onTranscriptResize);
 

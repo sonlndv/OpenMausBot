@@ -8,6 +8,9 @@ import { readTableResponse } from "./TableFilePreview";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { PREVIEW_MAX_BYTES } from "../../shared/upload-limits";
+import { attachmentBasename } from "@/lib/composer-attachments";
+import { serverFetch } from "@/lib/relay-server";
+import { serverErrorText } from "@/lib/server-error";
 
 // Drawing a file this long as Markdown would hold up the window, so it stays as text.
 const AUTO_RENDER_MAX_CHARS = 2 * 1024 * 1024;
@@ -15,8 +18,10 @@ const AUTO_RENDER_MAX_CHARS = 2 * 1024 * 1024;
 /** A Markdown file in a message, drawn the way the chat draws a reply. Security: no message context is passed on, so
  * paths written in the file stay plain text instead of becoming links that fetch other files. plain: a plain text
  * file, always shown as its raw text. */
-export default function MarkdownFileContent({ path, shownPath = path, name, message, fill = false, plain = false }: { path: string; shownPath?: string; name: string; message: MessageAttachmentContext; fill?: boolean; plain?: boolean }) {
-  const fileKey = `${message.threadId}:${message.messageId}:${path}`;
+export default function MarkdownFileContent({ path, shownPath = path, name, message, fill = false, plain = false }: {
+  path: string; shownPath?: string; name: string; fill?: boolean; plain?: boolean;
+} & ({ message: MessageAttachmentContext; draft?: never } | { draft: true; message?: never })) {
+  const fileKey = `${message?.threadId}:${message?.messageId}:${path}`;
   const [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState<"size" | "load" | "encoding" | "outside" | { reason: string } | null>(null);
@@ -33,7 +38,13 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
     void (async () => {
       let answered = false;
       try {
-        const response = await requestMessageFile(path, message, controller.signal, allowOutside ? { allowOutsideWorkspace: true } : undefined);
+        const response = message
+          ? await requestMessageFile(path, message, controller.signal, allowOutside ? { allowOutsideWorkspace: true } : undefined)
+          : await serverFetch(`/api/files/draft-preview?name=${encodeURIComponent(attachmentBasename(path))}`, { signal: controller.signal });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          throw new Error(serverErrorText(body, body?.error ?? t("markdown.loadFailed")));
+        }
         answered = true;
         // Notes saved by Windows apps are often Windows-1252, not UTF-8.
         const text = await readTableResponse(response, controller.signal, PREVIEW_MAX_BYTES, "windows-1252");
@@ -53,9 +64,9 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
       }
     })();
     return () => controller.abort();
-  }, [path, message.threadId, message.messageId, attempt, allowOutside]);
+  }, [path, message?.threadId, message?.messageId, attempt, allowOutside]);
   // Save and Retry stay on screen while loading too, so a stalled request never leaves only a spinner; they wrap so a long name can't push Retry off a narrow dialog.
-  const recovery = <><div className="mt-3 flex flex-wrap justify-center gap-2"><button type="button" className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-hairline px-3 py-2 hover:bg-raised" disabled={save.state === "saving"} onClick={() => void save.save(allowOutside ? { allowOutsideWorkspace: true } : undefined)}><Download size={14} className="shrink-0" /><span className="min-w-0 break-all">{t("attach.saveAria", { name })}</span></button><button type="button" className="rounded-lg border border-hairline px-3 py-2 hover:bg-raised" onClick={() => setAttempt(attempt + 1)}>{t("chat.retry")}</button></div>{save.state === "failed" && <p role="alert" className="mt-2 text-[12px] text-danger">{save.reason}</p>}</>;
+  const recovery = <><div className="mt-3 flex flex-wrap justify-center gap-2">{message && <button type="button" className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-hairline px-3 py-2 hover:bg-raised" disabled={save.state === "saving"} onClick={() => void save.save(allowOutside ? { allowOutsideWorkspace: true } : undefined)}><Download size={14} className="shrink-0" /><span className="min-w-0 break-all">{t("attach.saveAria", { name })}</span></button>}<button type="button" className="rounded-lg border border-hairline px-3 py-2 hover:bg-raised" onClick={() => setAttempt(attempt + 1)}>{t("chat.retry")}</button></div>{save.state === "failed" && <p role="alert" className="mt-2 text-[12px] text-danger">{save.reason}</p>}</>;
   if (error === "outside") return <OutsideWorkspacePreview filePath={shownPath} onOpenOutside={canOpenOutside ? () => setAllowOutsideFor(fileKey) : undefined} />;
   if (error) return <div className="p-8 text-center text-sm"><p role="alert" className="text-ink-secondary">{typeof error === "object" ? t("markdown.refused", { reason: error.reason }) : t(error === "size" ? "attach.fileTooLarge" : error === "encoding" ? "markdown.notText" : "markdown.loadFailed")}</p>{recovery}</div>;
   if (source === null) return <div className="p-12 text-center text-sm text-ink-secondary"><span role="status" className="inline-flex items-center gap-2"><LoaderCircle size={16} className="animate-spin" />{t("markdown.loading")}</span>{recovery}</div>;
@@ -63,7 +74,7 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
     <div className="flex items-center justify-end gap-1">
       {!plain && <button type="button" className="table-action" aria-pressed={showSource} aria-label={t(showSource ? "markdown.rendered" : "html.source")} title={t(showSource ? "markdown.rendered" : "html.source")} disabled={source.length > AUTO_RENDER_MAX_CHARS} onClick={() => setShowSource(!showSource)}>{showSource ? <Eye size={14} /> : <Code2 size={14} />}</button>}
       <button type="button" className="table-action" aria-label={t("html.reload")} title={t("html.reload")} onClick={() => setAttempt(attempt + 1)}><RotateCcw size={14} /></button>
-      <button type="button" className="table-action" aria-label={t("attach.saveAria", { name })} title={t("attach.saveAria", { name })} disabled={save.state === "saving"} onClick={() => void save.save(allowOutside ? { allowOutsideWorkspace: true } : undefined)}><Download size={14} /></button>
+      {message && <button type="button" className="table-action" aria-label={t("attach.saveAria", { name })} title={t("attach.saveAria", { name })} disabled={save.state === "saving"} onClick={() => void save.save(allowOutside ? { allowOutsideWorkspace: true } : undefined)}><Download size={14} /></button>}
     </div>
     {save.state === "failed" && <p role="alert" className="text-end text-[12px] text-danger">{save.reason}</p>}
     <MarkdownFileView source={source} showSource={showSource} fill={fill} />

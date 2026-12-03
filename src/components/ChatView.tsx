@@ -10,7 +10,7 @@ import { WorkingDots } from "@/components/WorkingIndicator";
 import { ChatBusyContext, CopyButton, MESSAGE_ROW, MessageActions, messageActionClass, ReplyAction } from "@/components/MessageActions";
 import { ReactAction, ReactionChips } from "@/components/Reactions";
 import { replyAndCopy, useBotMessageMenu, userMessageMenu } from "@/components/message-menu";
-import { forkMessageItem, ForkLinks, useForkedMessages } from "@/components/ForkMessage";
+import { forkMessageItem, ForkLinks, ForkOriginLink, useForkedMessages } from "@/components/ForkMessage";
 import { VersionSwitch } from "@/components/VersionSwitch";
 import { savesToTeamMemory, TEAM_MEMORY_ITEM, TeamMemorySavesContext } from "@/components/conversation-share/conversation-share";
 import { useSpeech } from "@/lib/tts/useSpeech";
@@ -1017,6 +1017,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
           </div>
         </div>
         </div>
+        {!inForkPanel && currentTask?.origin && <ForkOriginLink kind="bot" ownerId={bot.id} tasks={bot.tasks} origin={currentTask.origin} />}
       </div>
 
       {(advanced || remoteClient) && <BotActivityPicker bot={bot} />}{privateChat && team && <TeamPrivateFirstLine key={team.id} team={team} />}

@@ -60,7 +60,7 @@ try {
   const downloaded = await readFile(await download.path(), "utf8");
   assert.equal(downloaded.replace(/^\uFEFF/, ""), copied);
   await page.screenshot({ path: join(output, "file-dark.png") });
-  await dialog.getByRole("button", { name: "Close table", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close preview: sales.csv", exact: true }).click();
   assert.equal(await preview.evaluate((element) => element === document.activeElement), true);
 
   await page.getByRole("button", { name: "Preview table: notes.tsv", exact: true }).click();

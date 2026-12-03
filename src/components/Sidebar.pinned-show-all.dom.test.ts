@@ -14,7 +14,6 @@ const { SidebarBotActivity } = await import("./SidebarBotActivity");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// Nine loose threads: the short list keeps six, so the oldest are hidden until "Show all".
 const loose = Array.from({ length: 9 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index }));
 const filed = [
   { threadId: "filed-pinned", title: "Filed pinned", createdAt: 1_000, projectId: "folder", pinned: true },
@@ -26,6 +25,7 @@ const bot: Bot = {
   projects: [{ id: "folder", name: "Taxes" }],
   tasks: [...loose, ...filed],
 };
+const withArchive = { ...bot, tasks: bot.tasks!.map((task) => task.threadId === "loose-0" ? { ...task, archivedAt: 200 } : task) };
 
 let host: HTMLElement;
 let root: Root;
@@ -56,9 +56,9 @@ beforeEach(() => {
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
-describe("a bot's Show all threads", () => {
+describe("a bot's Show all threads with archived history", () => {
   it("stays on after the list unmounts (bot collapsed or app reloaded) until Show fewer", async () => {
-    await mount();
+    await mount(withArchive);
     expect(host.textContent).not.toContain("Loose chat 0");
     await click("Show all 11 threads");
     expect(host.textContent).toContain("Loose chat 0");
@@ -66,7 +66,7 @@ describe("a bot's Show all threads", () => {
 
     forgetSidebarShowAllForTests(); // read it back from storage, as a reload would
     expect(saved()).toEqual(["maus"]);
-    await mount();
+    await mount(withArchive);
     expect(host.textContent).toContain("Loose chat 0");
     expect(button("Show all 11 threads")).toBeUndefined();
 
@@ -78,12 +78,12 @@ describe("a bot's Show all threads", () => {
   });
 
   it("reads a change another window saved while no list was showing", async () => {
-    await mount();
+    await mount(withArchive);
     await click("Show all 11 threads");
     await unmount();
 
     localStorage.setItem(SIDEBAR_SHOW_ALL_KEY, "[]"); // another window picked Show fewer meanwhile
-    await mount();
+    await mount(withArchive);
     expect(host.textContent).not.toContain("Loose chat 0");
     expect(button("Show all 11 threads")).toBeTruthy();
     await unmount();
@@ -93,10 +93,9 @@ describe("a bot's Show all threads", () => {
 describe("a bot's main thread", () => {
   const rows = () => [...host.querySelectorAll("[data-sidebar-thread-row]")].map((row) => row.getAttribute("data-sidebar-thread-row"));
 
-  it("uses the same recent limit and show-all order for a designated thread", async () => {
+  it("keeps a designated thread reachable in normal order without showing history", async () => {
     await mount({ ...bot, mainThreadId: "loose-0" });
-    expect(rows()).not.toContain("loose-0");
-    await click("Show all 11 threads");
+    expect(button("Show all 11 threads")).toBeUndefined();
     expect(rows()).toEqual(["filed-pinned", "filed-plain", ...loose.map((task) => task.threadId).reverse()]);
     expect(host.querySelector("[data-main-thread-mark]")).toBeNull();
     await unmount();

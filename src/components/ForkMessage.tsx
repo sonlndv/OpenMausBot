@@ -2,6 +2,8 @@ import { GitFork } from "lucide-react";
 import { useMemo, type Dispatch } from "react";
 import { ACTION_ICON, type MessageMenuItem } from "./MessageActions";
 import { t } from "@/lib/i18n";
+import { localizedTaskTitle } from "@/lib/task-title";
+import type { ForkOrigin } from "../../shared/wire";
 import type { Action, AppState } from "@/state/store";
 import { sameItems, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
@@ -15,6 +17,21 @@ export function forkMessageItem(owner: Owner, dispatch: Dispatch<Action>, disabl
     disabled,
     onSelect: () => dispatch({ type: "forkMessage", ...owner }),
   };
+}
+
+export function ForkOriginLink({ kind, ownerId, origin, tasks }: {
+  kind: Owner["kind"]; ownerId: string; origin: ForkOrigin; tasks?: readonly { threadId: string; title: string }[];
+}) {
+  const dispatch = useStoreDispatch();
+  const source = tasks?.find(task => task.threadId === origin.threadId);
+  if (!source) return null;
+  return <button type="button" onClick={() => {
+    dispatch({ type: "openForkPanel", kind, ownerId, threadId: origin.threadId });
+    dispatch({ type: "focusMessage", threadId: origin.threadId, messageId: origin.messageId });
+  }} className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded px-1 text-start text-xs text-accent hover:underline focus-visible:outline-focus">
+    <GitFork size={14} aria-hidden="true" className="shrink-0" />
+    <span className="[overflow-wrap:anywhere]">{t("chat.citation.goToSource")} · <bdi>{localizedTaskTitle(source.title)}</bdi></span>
+  </button>;
 }
 
 const NO_FORKS: never[] = [];

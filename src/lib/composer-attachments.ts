@@ -216,6 +216,7 @@ const ACCEPTED_VIDEO_MIMES = new Set(Object.values(VIDEO_MIMES_BY_EXTENSION));
 
 export function documentMime(file: Pick<File, "name" | "type">): string | null {
   const declared = file.type.split(";", 1)[0]!.trim().toLowerCase();
+  if (declared === "text/plain" && /\.(md|markdown)$/i.test(file.name)) return "text/markdown";
   if (ACCEPTED_DOCUMENT_MIMES.has(declared)) return declared;
   const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
   return DOCUMENT_MIMES[extension] ?? null;

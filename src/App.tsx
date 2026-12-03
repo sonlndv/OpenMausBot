@@ -207,6 +207,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const advanced = useAdvancedMode(), skillBurger = useFeature("skillBurger"), roomFeed = useRoomFeed(group);
   // A thread opened from a room's feed sits beside it while both fit, and takes the feed's place when they don't.
   const feedThreadFull = useFeedThreadFull(group && roomFeed && sidebarInline && state.forkPanel?.kind === "group" && state.forkPanel.ownerId === group.id ? state.forkPanel.threadId : null);
+  const fullThreadPanel = Boolean(state.forkPanel) && (!sidebarInline || feedThreadFull);
   const roomPanelOpen = useRoomPanelShown({ group, state, simple: !advanced && !remoteClient });
   const wideTools = Boolean(bot) && (state.computerOpen || state.inspectorOpen || state.activityOpen);
   const sidePanels: OpenSidePanels = {
@@ -518,9 +519,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <CloudEngineSignIn />
       ) : chiefStep ? (
         <EmptyChatShell />
-      ) : !sidebarInline && state.forkPanel ? null : primary ? (
+      ) : fullThreadPanel ? null : primary ? (
         <WorkspacePanes primary={primary.threadId} title={roomFeed ? primary.name : primary.tasks?.find((task) => task.threadId === primary.threadId)?.title ?? primary.name}>
-          {group && roomFeed ? (feedThreadFull ? <ForkPanel full /> : <RoomFeedView key={group.id} group={group} />)
+          {group && roomFeed ? <RoomFeedView key={group.id} group={group} />
             : group ? <GroupView key={group.id} group={group} />
               : bot && <HandoffExchangeHost bot={chatBot ?? bot}><ChatView bot={chatBot ?? bot} /></HandoffExchangeHost>}
         </WorkspacePanes>
@@ -539,6 +540,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           )}
         </main>
       )}
+      {state.forkPanel && <ForkPanel full={fullThreadPanel} />}
       {/* Sibling panels need distinct keys: two keyed `bot.id` collide in React's keyed reconciliation. */}
       <PlaceChatKeeper />
       {placedPanelBot && <PlacedBotPanel key={`placed:${placedPanelBot.id}`} bot={placedPanelBot} />}
@@ -560,7 +562,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       )}
       <AppPreviewPanel />
       <FilePreviewPanel threadId={narrowPanel(state)?.threadId ?? group?.threadId ?? bot?.threadId} />
-      {state.forkPanel && !feedThreadFull && <ForkPanel full={!sidebarInline} />}
       {!state.forkPanel && roomPanelOpen && group && (
         <RoomPanel key={`room:${group.id}`} group={group} overlay={notificationFeed && state.notificationsOpen && !twoSidePanelsFit} />
       )}

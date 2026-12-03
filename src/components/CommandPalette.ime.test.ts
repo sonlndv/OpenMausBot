@@ -56,6 +56,19 @@ function press(input: HTMLInputElement, key: string, init: KeyboardEventInit = {
 }
 
 const dialog = () => document.querySelector('[role="dialog"]');
+it.each(["textarea", "button"] as const)("returns Escape to the invoking %s", (tag) => {
+  const invoker = document.createElement(tag);
+  host.before(invoker);
+  try {
+    invoker.focus();
+    const input = open();
+    expect(document.activeElement).toBe(input);
+    press(input, "Escape");
+    expect(document.activeElement).toBe(invoker);
+  } finally {
+    invoker.remove();
+  }
+});
 
 describe("Command palette with an input method", () => {
   it.each([

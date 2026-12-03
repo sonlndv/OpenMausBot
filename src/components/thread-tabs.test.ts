@@ -44,7 +44,7 @@ describe("thread tabs", () => {
 
   it("gives the strip a tab for the open thread before it has a thread row, after the pinned ones", () => {
     expect(stripTabs(bot([], { threadId: "fresh", busy: true }))).toEqual([
-      { threadId: "fresh", title: "New thread", pinned: false, working: true, draft: false, closable: false, renamable: false },
+      expect.objectContaining({ threadId: "fresh", title: "New thread", working: true, draft: false, closable: false }),
     ]);
     const tabs = stripTabs(bot([task("pin", 1, { pinned: true }), task("a", 2)], { threadId: "fresh" }));
     expect(tabs.map((tab) => tab.threadId)).toEqual(["pin", "fresh", "a"]);

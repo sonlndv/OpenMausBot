@@ -88,7 +88,7 @@ export function createSidebarSectionRoutes(deps: SidebarSectionRouteDeps): Route
       if (!result.ok) return json(res, result.reason === "unavailable" ? 404 : 409, result.reason === "chief-conflict" ? userError("serverError.department.moveChiefConflict")
           : result.reason === "membership-changed" ? userError("serverError.department.membershipChanged")
           : { error: "One or more bots are unavailable" });
-      return json(res, 200, { sections: store.sections, bots: result.bots.map(wireBot) });
+      return json(res, 200, { sections: store.sections, bots: result.bots.map((bot) => wireBot(bot)) });
     }
     if (method === "POST" && path === "/api/sidebar-sections") {
       const parsed = createSidebarSectionSchema.safeParse(await readBody(req));
@@ -114,7 +114,7 @@ export function createSidebarSectionRoutes(deps: SidebarSectionRouteDeps): Route
         }
         return json(res, 404, { error: "one or more bots are unavailable" });
       }
-      return json(res, 200, { section: name, sections: store.sections, bots: result.bots.map(wireBot) });
+      return json(res, 200, { section: name, sections: store.sections, bots: result.bots.map((bot) => wireBot(bot)) });
     }
     return PASS;
   };

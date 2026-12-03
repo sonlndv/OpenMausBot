@@ -75,12 +75,13 @@ export function layoutTeams(
 }
 
 export function fitTeams(tiles: Tile[], width: number, height: number): View {
-  if (!tiles.length) return { x: 0, y: 0, scale: 1 };
+  if (!tiles.length || width <= 0 || height <= 0) return { x: 0, y: 0, scale: 1 };
   const left = Math.min(...tiles.map((tile) => tile.x));
   const top = Math.min(...tiles.map((tile) => tile.y));
   const contentWidth = Math.max(...tiles.map((tile) => tile.x + tile.width)) - left;
   const contentHeight = Math.max(...tiles.map((tile) => tile.y + tile.height)) - top;
-  const scale = Math.max(0.3, Math.min(1, (width - 80) / contentWidth, (height - 80) / contentHeight));
+  const padding = Math.min(80, width / 4, height / 4);
+  const scale = Math.min(1, (width - padding) / contentWidth, (height - padding) / contentHeight);
   return {
     x: (width - contentWidth * scale) / 2 - left * scale,
     y: (height - contentHeight * scale) / 2 - top * scale,

@@ -179,6 +179,24 @@ async function connect(url: string) {
       const shot = await request("Page.captureScreenshot", { format: "png" });
       writeFileSync(`${logPath}.web-app-${width}.png`, Buffer.from(shot.data, "base64"));
     }
+    const mobileEditor = `document.querySelector('textarea[aria-label^="Message"]')`;
+    const key = async (key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) => {
+      for (const type of ["keyDown", "keyUp"]) await request("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers });
+    };
+    await request("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await request("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await evaluate(`${mobileEditor}.focus()`);
+    await request("Input.insertText", { text: "draft" });
+    await key("k", "KeyK", 75, 2);
+    await expect.poll(() => evaluate(`!!document.activeElement.closest('[role="dialog"]')`)).toBe(true);
+    await key("Escape", "Escape", 27);
+    await request("Input.insertText", { text: " continued" });
+    expect(await evaluate(`${mobileEditor}.value`)).toBe("draft continued");
+    await evaluate(`${mobileEditor}.select()`);
+    await key("Backspace", "Backspace", 8);
+    expect(await evaluate(`${mobileEditor}.value`)).toBe("");
+    await request("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
+    await request("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     await evaluate("document.querySelector('textarea[aria-label^=\"Message\"]').focus()");
     await request("Input.insertText", { text: "Phone web app fixture message" });
     await request("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
@@ -217,6 +235,8 @@ async function connect(url: string) {
       const screenshot = await request("Page.captureScreenshot", { format: "png" });
       writeFileSync(`${logPath}.${name}.png`, Buffer.from(screenshot.data, "base64"));
     };
+    const exposesBotActions = async () => (await request("Accessibility.getFullAXTree")).nodes.some(
+      (node: { ignored: boolean; name?: { value: string } }) => !node.ignored && node.name?.value === "Actions for Pepper");
     await api("PATCH", "/api/config", { features: { threadTabs: true } });
     for (const mode of ["simple", "advanced"]) {
       await evaluate(`localStorage.setItem('omb-advanced-mode','${mode === "simple" ? "0" : "1"}')`);
@@ -299,9 +319,17 @@ async function connect(url: string) {
         await tap(drawerButton);
         await expect.poll(() => evaluate(`${drawerButton}.ariaExpanded`)).toBe("true");
         await expect.poll(() => evaluate(`${sidebarBox}.right`)).toBe(width);
+        if (width === 507) await expect.poll(exposesBotActions).toBe(true);
         await tap(`document.querySelector('[data-sidebar-top-buttons] button[aria-label="Close"]')`);
         await expect.poll(() => evaluate(`${drawerButton}.ariaExpanded`)).toBe("false");
         await expect.poll(() => evaluate(`${sidebarBox}.right`)).toBeLessThanOrEqual(0);
+        if (width === 507) {
+          await expect.poll(exposesBotActions).toBe(false);
+          for (let i = 0; i < 8; i++) {
+            await key("Tab", "Tab", 9);
+            expect(await evaluate(`Boolean(document.activeElement?.closest('[data-sidebar]'))`)).toBe(false);
+          }
+        }
         await tap(threads);
         await capture(`${tag}-threads`);
         await tap(taskButton(side));

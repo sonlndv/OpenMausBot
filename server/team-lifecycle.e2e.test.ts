@@ -32,6 +32,12 @@ it("retains empty teams, moves existing bots, and keeps legacy imports additive 
     await control("send", "--bot", a.id, "--text", "Remember the original fixture conversation.");
     expect(await control("wait", "--bot", a.id, "--timeout", "30")).toMatchObject({ status: "settled" });
     const transcript = await messages();
+    await api(`/api/bots/${a.id}/tasks/${a.activeTaskId}`, "PATCH", { title: "Amber packet" });
+    const { task: neighbour } = await api(`/api/bots/${a.id}/tasks`, "POST", { title: "Blue packet", select: false }, 201);
+    const namedThreads = [
+      { threadId: a.activeTaskId, title: "Amber packet" },
+      { threadId: neighbour.threadId, title: "Blue packet" },
+    ];
     await api("/api/sidebar-sections", "POST", { name: "Delivery" });
     await api("/api/sidebar-sections", "POST", { name: "Untouched empty", botIds: [] });
     expect((await api("/api/bots?messages=0")).sections).toEqual(expect.arrayContaining(["Research", "Engineering", "Delivery", "Untouched empty"]));
@@ -39,6 +45,7 @@ it("retains empty teams, moves existing bots, and keeps legacy imports additive 
     const moved = await api("/api/sidebar-sections", "POST", { name: "Delivery", botIds: [a.id, b.id] });
     expect(moved.bots.map((bot: any) => bot.id)).toEqual([a.id, b.id]);
     expect(moved.bots.every((bot: any) => bot.section === "Delivery")).toBe(true);
+    expect(moved.bots[0].tasks).toEqual(expect.arrayContaining(namedThreads.map(task => expect.objectContaining(task))));
     expect(await messages()).toEqual(transcript);
     await api("/api/sidebar-sections?section=Delivery", "PATCH", { name: "Renamed" });
     const renamed = await api("/api/bots?messages=0");
@@ -50,7 +57,8 @@ it("retains empty teams, moves existing bots, and keeps legacy imports additive 
     expect(edited.bots.find((bot: any) => bot.id === b.id).section).toBeUndefined();
     await api("/api/sidebar-sections?section=Delivery", "PUT", { addBotIds: [a.id], removeBotIds: [b.id] }, 409);
     await api("/api/sidebar-sections?section=Delivery", "PUT", { addBotIds: ["missing"], removeBotIds: [a.id] }, 404);
-    await api("/api/sidebar-sections?section=Delivery", "PUT", { addBotIds: [b.id], removeBotIds: [] });
+    const restored = await api("/api/sidebar-sections?section=Delivery", "PUT", { addBotIds: [b.id], removeBotIds: [] });
+    expect(restored.bots).toMatchObject([{ id: b.id, tasks: expect.arrayContaining([expect.objectContaining({ threadId: b.activeTaskId })]) }]);
     expect(await messages()).toEqual(transcript);
     await api("/api/sidebar-sections", "POST", { name: "", botIds: [a.id, b.id] });
     expect((await api("/api/sidebar-sections")).sections).toContain("Delivery");

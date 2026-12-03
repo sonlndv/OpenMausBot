@@ -55,6 +55,17 @@ it("switches to the selected branch in the panel while keeping the source thread
   expect(switched.bots[0]?.activeLeafId).toBe("main-leaf");
 });
 
+it("opens the fork's source on its original branch without switching the shared bot's branch", () => {
+  const alternate: Message = { ...source, id: "alternate" };
+  const answer: Message = { ...source, id: "reply", parentId: alternate.id, role: "bot" };
+  const start = { ...initialState, bots: [{ ...state().bots[0]!, threadId: "fork", activeLeafId: source.id }] };
+  const opening = reduceForkPanel(start, { type: "openForkPanel", kind: "bot", ownerId: "bot", threadId: "main", loadId: "origin" });
+  const focus = reducer(opening, { type: "focusMessage", threadId: "main", messageId: alternate.id });
+  const loaded = reduceForkPanel(focus, { type: "forkPanelLoaded", threadId: "main", loadId: "origin", messages: [source, alternate, answer], activeLeafId: source.id });
+  expect(loaded.forkPanel?.activeLeafId).toBe(answer.id);
+  expect(loaded.bots[0]).toMatchObject({ threadId: "fork", activeLeafId: source.id });
+});
+
 it("ignores a stale load failure after retrying the same fork", () => {
   const retry = reduceForkPanel(state(), { type: "openForkPanel", kind: "bot", ownerId: "bot", threadId: "fork", loadId: "load-2" });
   expect(reduceForkPanel(retry, { type: "forkPanelLoadFailed", threadId: "fork", loadId: "load-1" })).toBe(retry);

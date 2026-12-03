@@ -21,7 +21,7 @@ import { threadLinkLabel } from "../../shared/thread-link";
 import { isSnoozed, orderedThreadList } from "../../shared/wire";
 import { Select } from "./Select";
 import { WorkingTimer } from "./WorkingIndicator";
-import { rowSelectedSurface } from "./SidebarRowMarkers";
+import { rowSelectedSurface, ThreadUnreadDot } from "./SidebarRowMarkers";
 import { useHeldText } from "./SidebarWorkingStep";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -133,7 +133,7 @@ export function HelperThreadGroup<T>({ tasks, renderThread }: { tasks: T[]; rend
 }
 
 /** Default list shows each routine's newest run only; older runs stay under "Show all". */
-export function visibleSidebarThreads<T extends ThreadRowTask>(tasks: T[], activeId: string, query = "", folders: BotProject[] = [], showAll = false, routineRuns: readonly Pick<RoutineRun, "routineId" | "threadId" | "createdAt">[] = []): T[] {
+export function visibleSidebarThreads<T extends ThreadRowTask>(tasks: T[], activeId: string, query = "", folders: BotProject[] = [], showAll = false, routineRuns: readonly Pick<RoutineRun, "routineId" | "threadId" | "createdAt">[] = [], recentLimit = 6): T[] {
   const needle = query.trim().toLowerCase();
   if (needle) {
     return tasks.filter((task) => task.title.toLowerCase().includes(needle) || folders.some((folder) => folder.id === task.projectId && folder.name.toLowerCase().includes(needle)));
@@ -150,7 +150,7 @@ export function visibleSidebarThreads<T extends ThreadRowTask>(tasks: T[], activ
     const seen = newestRun.get(run.routineId);
     if (!seen || run.createdAt > seen.createdAt) newestRun.set(run.routineId, run);
   }
-  return orderedThreadList(tasks).filter((task) => {
+  return (recentLimit === Infinity ? tasks : orderedThreadList(tasks)).filter((task) => {
     if (task.pinned === true) return true;
     if (task.openedBy?.burstId) return task.threadId === activeId || demandsAttention(task, activeId);
     if (isArchived(task)) return task.threadId === activeId;
@@ -158,7 +158,7 @@ export function visibleSidebarThreads<T extends ThreadRowTask>(tasks: T[], activ
     if (run && newestRun.get(run.routineId) !== run) return demandsAttention(task, activeId);
     return task.closedBy || isSnoozed(task)
       ? demandsAttention(task, activeId)
-      : open++ < 6 || demandsAttention(task, activeId);
+      : open++ < recentLimit || demandsAttention(task, activeId);
   });
 }
 
@@ -311,6 +311,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
   const displayTitle = localizedTaskTitle(task.title);
   const finishing = useRef(false);
   const actionRef = useRef<HTMLButtonElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!renaming) return;
+    // A tap on a non-focusable surface need not blur the input on touch browsers.
+    const outside = (event: MouseEvent) => {
+      if (event.target instanceof Node && !editorRef.current?.contains(event.target)) setRenaming(false);
+    };
+    document.addEventListener("click", outside, true);
+    return () => document.removeEventListener("click", outside, true);
+  }, [renaming]);
   const status = task.activity === "waiting-on-you" ? t("task.waiting") : isWaitingOnTeammate(task) ? t("task.waitingOnTeammate") : isWorking(task) ? activityLabel ?? t("chat.activity.working") : task.queued ? t("task.queued") : null;
   const byline = threadByline(task);
   const updatedAt = threadRecency(task);
@@ -326,25 +336,37 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
   const startRename = () => { if (task.sharedChat) return; finishing.current = false; setDraft(task.title); setRenaming(true); setMenu(null); };
   const menuSheet = useThreadRowMenu({ task, displayTitle, ownerId, folders, menu, setMenu, actionRef, onStartRename: startRename, onSelect, onRegenerateTitle, onDelete, onMove,
     onArchive, onPin, onSnooze, onLink, onRefreshPermissions, onSetClosed, onMemory });
-  const finishRename = (save: boolean) => {
+  const finishRename = (save: boolean, returnFocus = true) => {
     if (finishing.current) return;
     finishing.current = true;
     const title = save ? nextRename(task.title, draft) : null;
     setRenaming(false);
     if (title) onRename(task, title);
+    if (returnFocus) requestAnimationFrame(() => actionRef.current?.focus({ preventScroll: true }));
   };
   const heading = <span className={cn("flex min-w-0 flex-1 items-baseline gap-1.5", panel && "pe-6")}>
-    <span dir="auto" className={cn("min-w-0 flex-1 max-w-max truncate", task.unread && "font-semibold text-ink", (closed || archived || snoozed) && !current && "text-ink-tertiary")}>{displayTitle}</span>
+    <span dir="auto" className={cn("min-w-0 flex-1 max-w-max [overflow-wrap:anywhere] md:truncate", task.unread && "font-semibold text-ink", (closed || archived || snoozed) && !current && "text-ink-tertiary")}>{displayTitle}</span>
+    {task.unread && <ThreadUnreadDot />}
     {byline && (
       <span className="min-w-0 max-w-[45%] shrink truncate font-normal text-ink-tertiary">{byline}</span>
     )}
   </span>;
   return <>
-    <div className={cn("group/thread relative flex min-w-0 items-center rounded-md", selectMode && checked ? "bg-accent/10" : current ? rowSelectedSurface : "hover:bg-raised/50", panel && cn("items-start rounded-[8px]", current ? "bg-ink/[0.07]" : "hover:bg-ink/[0.04]"))}>
-      {renaming ? <input autoFocus value={draft} maxLength={80} aria-label={t("task.renameAria")}
-        onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDraft(event.target.value)} onBlur={() => finishRename(true)}
-        onKeyDown={(event) => { if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; } if (event.key === "Enter") { event.preventDefault(); finishRename(true); } else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finishRename(false); } }}
-        dir="auto" className="m-1 min-w-0 flex-1 rounded border border-accent/50 bg-inset px-2 py-1 text-[13px] text-ink outline-none" /> : <button
+    <div data-thread-list-item="" className={cn("group/thread relative flex min-w-0 items-center rounded-md", !panel && !renaming && "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto_auto]", selectMode && checked ? "bg-accent/10" : current ? rowSelectedSurface : "hover:bg-raised/50", panel && cn("items-start rounded-[8px]", current ? "bg-ink/[0.07]" : "hover:bg-ink/[0.04]"))}>
+      {renaming ? <div ref={editorRef} className="flex min-w-0 flex-1 flex-wrap justify-end gap-1 p-1"
+        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) finishRename(false, false); }}
+        onKeyDown={(event) => {
+          if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
+          if (event.key === "Escape" || (event.key === "Enter" && event.target instanceof HTMLInputElement)) {
+            event.preventDefault(); event.stopPropagation(); finishRename(event.key === "Enter");
+          }
+        }}>
+        <input autoFocus value={draft} maxLength={80} aria-label={t("task.renameAria")}
+          onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDraft(event.target.value)}
+          dir="auto" className="h-8 w-full min-w-0 rounded-lg border border-focus bg-inset px-2 text-[13px] text-ink outline-none touch:h-10" />
+        <button type="button" className="ui-button ui-button-sm touch:min-h-10" onMouseDown={(event) => event.preventDefault()} onClick={() => finishRename(false)}>{t("common.cancel")}</button>
+        <button type="button" className="ui-button ui-button-sm ui-button-primary touch:min-h-10" onMouseDown={(event) => event.preventDefault()} onClick={() => finishRename(true)}>{t("common.save")}</button>
+      </div> : <button
         draggable={canDrag && !selectMode}
         onDragStart={(event) => { event.stopPropagation(); startPaneDrag(event, ownerId, task.threadId); }}
         type="button" data-sidebar-thread-row={task.threadId} aria-current={current ? "page" : undefined} data-look="sidebar-thread"
@@ -352,7 +374,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
         {...(selectMode ? { role: "checkbox", "aria-checked": checked, "aria-disabled": !tickable, "aria-label": t("task.bulk.rowCheck", { title: displayTitle }) } : {})}
         onClick={choose} onDoubleClick={selectMode ? undefined : startRename} onContextMenu={contextMenu}
         onKeyDown={(event) => { if (opensRowMenuFromKey(event.key, event.shiftKey, selectMode)) { event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); openMenu(rect.left, rect.bottom); } }}
-        className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md pl-6 pr-1 text-left text-[13px] font-medium outline-none focus-visible:ring-1 focus-visible:ring-accent/60", "min-h-8 py-1.5", current ? "font-semibold text-ink" : "text-ink-secondary hover:text-ink", panel && "rounded-[8px] py-2 pl-3.5 pr-3.5 text-[14px] text-ink", selectMode && "pl-1.5", selectMode && !tickable && "cursor-not-allowed opacity-60")}>
+        className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md ps-6 pe-1 text-start text-[13px] font-medium outline-none focus-visible:ring-1 focus-visible:ring-accent/60", "min-h-8 py-1.5", !panel && "max-md:col-start-1 max-md:row-start-1 max-md:pb-0.5", current ? "font-semibold text-ink" : "text-ink-secondary hover:text-ink", panel && "rounded-[8px] py-2 ps-3.5 pe-3.5 text-[14px] text-ink", selectMode && "ps-1.5", selectMode && !tickable && "cursor-not-allowed opacity-60")}>
         {selectMode && <span aria-hidden="true" title={tickable ? undefined : t("task.bulk.running")}
           className={cn("flex size-3.5 shrink-0 items-center justify-center rounded-[3px] border", checked ? "border-accent bg-accent text-white" : "border-ink-tertiary", !tickable && "opacity-50")}>
           {checked && <Check size={10} strokeWidth={3} />}
@@ -368,17 +390,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
           </span>}
         </span> : heading}
       </button>}
-      {advanced && task.link && <a href={task.link} target="_blank" rel="noreferrer" dir="ltr" title={task.link} aria-label={t("task.openLink", { link: threadLinkLabel(task.link) ?? task.link })}
-        className={cn("shrink-0 rounded px-1 font-mono text-[12px] text-ink-secondary hover:bg-raised hover:text-ink outline-none focus-visible:ring-1 focus-visible:ring-accent/60 [unicode-bidi:isolate]", panel && "mt-2.5")}>{threadLinkLabel(task.link) ?? t("task.link")}</a>}
-      {!renaming && <span className={cn("flex shrink-0 items-center gap-2 px-1", panel && "pt-2.5 empty:hidden")} onClick={choose} onContextMenu={contextMenu}>
+      {!renaming && advanced && task.link && <a href={task.link} target="_blank" rel="noreferrer" dir="ltr" title={task.link} aria-label={t("task.openLink", { link: threadLinkLabel(task.link) ?? task.link })}
+        className={cn("shrink-0 rounded px-1 font-mono text-[12px] text-ink-secondary hover:bg-raised hover:text-ink outline-none focus-visible:ring-1 focus-visible:ring-accent/60 [unicode-bidi:isolate]", panel ? "mt-2.5" : "max-md:col-start-2 max-md:row-start-1 max-md:row-span-2 max-md:max-w-20 max-md:truncate")}>{threadLinkLabel(task.link) ?? t("task.link")}</a>}
+      {!renaming && <span className={cn("flex shrink-0 items-center gap-2 px-1", panel ? "pt-2.5 empty:hidden" : "max-md:col-start-1 max-md:row-start-2 max-md:ps-6 max-md:pb-1.5 max-md:empty:hidden", selectMode && "max-md:ps-7")} onClick={choose} onContextMenu={contextMenu}>
         {updatedLabel && !panel && <time dateTime={new Date(updatedAt).toISOString()} className="shrink-0 tabular-nums text-[12px] font-medium leading-4 text-ink-secondary">{updatedLabel}</time>}
         {task.pinned === true && <Pin size={11} className="shrink-0 text-ink-secondary" aria-label={t("sidebar.bot.pin")} />}
         {task.activity === "waiting-on-you" ? <span className="shrink-0 text-[12px] font-medium leading-4 text-warning">{t("task.waiting")}</span> : isWaitingOnTeammate(task) ? <Clock3 size={11} className="shrink-0 text-ink-secondary" aria-label={t("task.waitingOnTeammate")} /> : isWorking(task) && !panel ? <Loader2 size={11} className="shrink-0 animate-spin text-success" aria-label={activityLabel ?? t("chat.activity.working")} /> : task.queued ? <span className="shrink-0 text-[10px] text-ink-secondary">{t("task.queued")}</span> : null}
-        {task.unread && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={t("task.unread")} />}
       </span>}
-      {!selectMode && <button ref={actionRef} type="button" aria-label={t("task.actions", { title: displayTitle })} aria-expanded={Boolean(menu)}
+      {!selectMode && !renaming && <button ref={actionRef} type="button" aria-label={t("task.actions", { title: displayTitle })} aria-expanded={Boolean(menu)}
         onClick={(event) => { if (menu) { setMenu(null); return; } const rect = event.currentTarget.getBoundingClientRect(); openMenu(rect.left, rect.bottom); }}
-        className={cn("mr-0.5 flex size-6 shrink-0 items-center justify-center rounded text-ink-secondary opacity-0 hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover/thread:opacity-100 max-md:opacity-70 touch:opacity-70", panel && "absolute end-1.5 top-1.5 me-0")}>
+        className={cn("me-0.5 flex size-6 shrink-0 items-center justify-center rounded text-ink-secondary opacity-0 hover:bg-raised hover:text-ink focus-visible:opacity-100 group-hover/thread:opacity-100 max-md:opacity-70 touch:opacity-70", panel ? "absolute end-1.5 top-1.5 me-0" : "max-md:col-start-3 max-md:row-start-1 max-md:row-span-2 max-md:size-10")}>
         <MoreHorizontal size={13} />
       </button>}
     </div>

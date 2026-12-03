@@ -6,6 +6,7 @@ import { useViewerEmail } from "@/lib/default-bot";
 import { rememberRoomThread } from "@/lib/last-room-thread";
 import { roomFeedShows } from "@/lib/room-feed";
 import { cn } from "@/lib/cn";
+import { useCanWriteIn } from "@/lib/cloud-guest";
 import { useInboxPanel } from "@/state/inbox";
 import { currentTaskBot, useStore, type AppState, type Bot, type Group, type GroupTask, type Task } from "@/state/store";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -54,6 +55,8 @@ export function ForkPanel({ full = false }: { full?: boolean }) {
   useEffect(() => {
     if (feedRoomId && threadId) rememberRoomThread(viewer, feedRoomId, threadId);
   }, [viewer, feedRoomId, threadId]);
+  const roomAccess = group && state.bots.some(bot => bot.yourAccess === "view" && group.memberIds.includes(bot.id)) ? "view" : undefined;
+  const canWrite = useCanWriteIn(panel?.threadId ?? "", roomAccess);
   const work = useRoomWorkStatuses(beside && groupTask && !groupTask.origin && !group?.dm ? group?.id : null, state.bots);
   if (!panel || !owner) return null;
   const { bot } = owner;
@@ -73,7 +76,7 @@ export function ForkPanel({ full = false }: { full?: boolean }) {
       className={cn("relative flex h-full flex-col bg-app", inPlace ? "min-w-0 flex-1" : beside
         ? "shrink-0 border-s-[0.5px] border-edge md:animate-panel-beside-in motion-reduce:animate-none"
         : "w-[min(48vw,640px)] min-w-[360px] border-s border-hairline")}>
-      {beside && !inPlace && <div
+      {beside && <div hidden={inPlace}
         ref={resize.separatorRef}
         role="separator"
         aria-orientation="vertical"
@@ -93,8 +96,8 @@ export function ForkPanel({ full = false }: { full?: boolean }) {
         <header className="flex shrink-0 items-center gap-2 py-2.5 ps-4 pe-3 max-md:ps-14">
           {inPlace && roomThread && group && <button type="button" aria-label={t("room.thread.backToFeed", { name: group.name })} title={t("room.thread.backToFeed", { name: group.name })}
             data-thread-back="" className="ui-icon-button shrink-0" onClick={close}><ArrowLeft size={16} aria-hidden="true" /></button>}
-          {!fork && group && groupTask ? <ThreadPanelHeading group={group} task={groupTask} messages={panel.messages} working={Boolean(groupTask.working || groupTask.busyBotId)} work={work.get(panel.threadId)} onClose={close} /> : <div className="min-w-0 flex-1">
-            <h2 dir="auto" title={task?.title} className="truncate text-[15px] font-semibold leading-5 text-ink">{fork ? task?.title ?? label : label}</h2>
+          {!fork && group && groupTask && canWrite === true ? <ThreadPanelHeading group={group} task={groupTask} messages={panel.messages} working={Boolean(groupTask.working || groupTask.busyBotId)} work={work.get(panel.threadId)} onClose={close} /> : <div className="min-w-0 flex-1">
+            <h2 dir="auto" title={task?.title} className="truncate text-[15px] font-semibold leading-5 text-ink">{task?.title ?? label}</h2>
             <p dir="auto" className="truncate text-[12px] leading-4 text-ink-secondary">{group?.name ?? bot?.name}</p>
           </div>}
           {(!inPlace || !roomThread) && <button type="button" aria-label={fork ? t("chat.closeForkPanel") : t("room.thread.close")} title={fork ? t("chat.closeForkPanel") : t("room.thread.close")}
@@ -102,7 +105,7 @@ export function ForkPanel({ full = false }: { full?: boolean }) {
         </header>
       ) : (
         <div className="flex items-center justify-between border-b border-hairline px-4 py-2 text-sm font-medium text-ink max-md:ps-14">
-          <span className="truncate">{task?.title ?? t("chat.forkPanel")}</span>
+          <h2 dir="auto" className="min-w-0 text-start [overflow-wrap:anywhere]">{task?.title ?? t("chat.forkPanel")}</h2>
           <button type="button" aria-label={t("chat.closeForkPanel")} className="rounded p-1 text-ink-secondary hover:bg-raised hover:text-ink"
             onClick={close}><X size={16} /></button>
         </div>

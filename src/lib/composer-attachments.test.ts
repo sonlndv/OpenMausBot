@@ -561,6 +561,8 @@ describe("private document intake", () => {
 
   it("recognises supported documents by declared mime or filename", () => {
     expect(documentMime({ name: "notes.bin", type: "text/markdown; charset=utf-8" })).toBe("text/markdown");
+    expect(documentMime({ name: "field.MARKDOWN", type: "text/plain" })).toBe("text/markdown");
+    expect(documentMime({ name: "field.txt", type: "text/plain" })).toBe("text/plain");
     expect(documentMime({ name: "REPORT.PDF", type: "" })).toBe("application/pdf");
     expect(documentMime({ name: "archive.zip", type: "application/zip" })).toBeNull();
   });

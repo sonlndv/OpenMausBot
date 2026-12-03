@@ -436,6 +436,17 @@ describe("message-db", () => {
     expect(searchMessages("railway", 40, "missing")).toEqual([]);
   });
 
+  it("searches what the person sees on an attachment, not its storage path", () => {
+    const tag = '<attached-file path="/private-staging/4f3b.md" name="Brief &amp; notes.md" />';
+    insertMessage("thread", { ...msg("attached", `Ready for review\n\n${tag}`), role: "user" });
+    const [hit] = searchMessages("brief & notes");
+    expect(hit).toMatchObject({ threadId: "thread", messageId: "attached", snippet: "Ready for review Brief & notes.md" });
+    expect(hit!.snippet.slice(hit!.matchStart, hit!.matchStart + hit!.matchLength)).toBe("Brief & notes");
+    expect(searchMessages("private-staging")).toEqual([]);
+    insertMessage("thread", { ...msg("example", `\`\`\`xml\n${tag}\n\`\`\``), role: "user" });
+    expect(searchMessages("private-staging", 1).map(row => row.messageId)).toEqual(["example"]);
+  });
+
   it("search reports the match offset for highlighting, and finds activity chips by tool name", () => {
     insertMessage("t7", msg("m1", "please\n\n   run   the migration now"));
     insertMessage("t7", { ...msg("m2", ""), kind: "activity", role: "bot", tool: { name: "Bash: alembic upgrade head", ok: true } } as Message);
