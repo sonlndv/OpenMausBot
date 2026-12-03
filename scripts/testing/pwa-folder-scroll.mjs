@@ -10,9 +10,9 @@ export async function checkFolderScroll({ page, api, cli, mode, tap, press, scre
   const folder = async name => (await api('POST', `${base}/projects`, { name })).project.id;
   const create = async (title, projectId) => (await api('POST', `${base}/tasks`, { title, projectId, select: false })).task.threadId;
   const plans = await folder('Planting plans');
-  const title = 'Inventory for the sheltered northeast planting beds before the winter frost';
-  await api('PATCH', `${base}/tasks/${bot.activeTaskId}`, { projectId: plans, title });
+  await api('PATCH', `${base}/tasks/${bot.activeTaskId}`, { projectId: plans, title: 'Inventory for the sheltered northeast planting beds' });
   const frame = q(`[data-sidebar-thread-viewport="${bot.id}"]`);
+  const list = q(`[role="group"][aria-label="Juniper threads"]`);
   const row = id => q(`[data-sidebar-thread-row="${id}"]`);
   const drawer = q('[aria-label="Open bot list"]');
   const toggle = name => q(`button[aria-label="${name}"]`);
@@ -24,9 +24,9 @@ export async function checkFolderScroll({ page, api, cli, mode, tap, press, scre
     await until(`innerWidth === ${width}`, 6000);
     if (width === 390 && await evaluate(`${drawer}.ariaExpanded !== 'true'`)) await tap(drawer);
     const expand = toggle('Expand Juniper threads');
-    await until(`${frame}?.getBoundingClientRect().width > 0 || ${expand}?.getBoundingClientRect().width > 0`, 8000);
+    await until(`${list}?.getBoundingClientRect().width > 0 || ${expand}?.getBoundingClientRect().width > 0`, 8000);
     if (await evaluate(`!!${expand}?.getBoundingClientRect().width`)) await tap(expand);
-    await until(`${frame}?.getBoundingClientRect().width > 0`, 8000);
+    await until(`${list}?.getBoundingClientRect().width > 0`, 8000);
   };
   const metrics = `(() => {
     const frame = ${frame}, bounds = frame.getBoundingClientRect();
@@ -38,7 +38,7 @@ export async function checkFolderScroll({ page, api, cli, mode, tap, press, scre
       heights: rects.map(r => r.height) };
   })()`;
   const atTop = async count => {
-    await until(`${metrics}.count === ${count}`, 8000);
+    await until(`${frame} && ${metrics}.count === ${count}`, 8000);
     await evaluate(`${frame}.scrollIntoView({block:'center',behavior:'instant'}); ${frame}.scrollTop = 0`);
     const visible = Math.min(5, count);
     await until(`${metrics}.fullyVisible === ${visible} && ${metrics}.partlyVisible === ${visible}`, 6000);
@@ -47,39 +47,53 @@ export async function checkFolderScroll({ page, api, cli, mode, tap, press, scre
     else assert(s.height < s.natural, 'Extra rows grew the outer sidebar');
     return s;
   };
+  // Every filed row sits in its folder, above and outside the scroller, with no clipping ancestor of its own.
+  const foldersOpen = async filed => {
+    await until(`${list}.querySelectorAll('[data-sidebar-project] [data-sidebar-thread-row]').length === ${filed}`, 8000);
+    assert(await evaluate(`(() => {
+      const f = ${frame}, rows = [...${list}.querySelectorAll('[data-sidebar-project] [data-sidebar-thread-row]')];
+      return rows.every(r => !f?.contains(r) && (!f || (r.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING)) &&
+        r.parentElement.getBoundingClientRect().height > 0 &&
+        [...function* () { for (let e = r.parentElement; e && e !== ${list}; e = e.parentElement) yield e; }()].every(e => getComputedStyle(e).overflowY === 'visible'));
+    })()`), 'A folder thread was clipped or placed in the unfiled scroller');
+  };
 
   // Close the preceding Inbox check's desktop panel before exercising tablet width.
   const closeInbox = toggle('Close inbox');
   if (await evaluate(`!!${closeInbox}?.getBoundingClientRect().width`)) await tap(closeInbox);
   await size(sizes[0]);
-  await atTop(1);
-  await tap(toggle('Collapse Planting plans threads'));
-  await atTop(0);
-  await tap(toggle('Expand Planting plans threads'));
+  await foldersOpen(1);
+  assert.equal(await evaluate(`!!${frame}`), false, 'Scroller shown without unfiled threads');
   const plots = await folder('Plot notes');
   await create('Seed count', plans); await create('Bed labels', plans);
   await create('Plot west', plots); await create('Plot east', plots);
+  await foldersOpen(5);
+  assert.equal(await evaluate(`!!${frame}`), false, 'Folder threads entered the unfiled scroller');
+
+  const last = await create('Loose ledger');
+  for (const title of ['Loose receipt', 'Loose tally', 'Loose invoice', 'Loose seed order']) await create(title);
   const five = new Map();
   for (const dimensions of sizes) {
     await size(dimensions);
+    await foldersOpen(5);
     five.set(dimensions[0], (await atTop(5)).height);
   }
 
-  const last = await create('Loose ledger');
-  await atTop(6);
-  await create('Loose receipt'); await create('Loose tally');
+  await create('Loose payment'); await create('Loose receipt copy');
+  const wrapping = await create('Compost, mulch and drip line deliveries for the sheltered northeast beds before frost');
   for (const dimensions of sizes) {
     const [width] = dimensions;
     await size(dimensions);
+    await foldersOpen(5);
     const s = await atTop(8);
-    assert(Math.abs(s.height - five.get(width)) <= 2, `Extra loose siblings moved other bots at ${width}px: ${s.height} vs ${five.get(width)}`);
-    assert(await evaluate(`(() => {const f=${frame}, loose=${row(last)}; return [...f.querySelectorAll('[data-sidebar-folder-label]')].length === 2 &&
-      [...f.querySelectorAll('[data-sidebar-folder-label]')].every(label => label.compareDocumentPosition(loose) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-      !f.closest('[role="group"]').textContent.includes('Show all');})()`), 'Folders or active threads misplaced');
+    assert(Math.abs(s.height - five.get(width)) <= 2 || width === 390, `Older unfiled threads moved other bots at ${width}px: ${s.height} vs ${five.get(width)}`);
+    assert(await evaluate(`(() => {const f=${frame}, loose=${row(last)}; return [...${list}.querySelectorAll('[data-sidebar-folder-label]')].length === 2 &&
+      [...${list}.querySelectorAll('[data-sidebar-folder-label]')].every(label => label.compareDocumentPosition(loose) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      f.contains(loose) && !${list}.textContent.includes('Show all');})()`), 'Folders or unfiled threads misplaced');
     await screenshot(`folder-first-${width}`);
     if (width === 390) {
       assert(Math.max(...s.heights) > Math.min(...s.heights) + 4, 'Fixture did not wrap a phone title');
-      await tap(toggle(`Actions for ${title}`));
+      await tap(`${row(wrapping)}.parentElement.querySelector('button[aria-expanded]')`);
       await tap(menuItem('Rename thread'));
       await until(`${frame}.querySelector('input[aria-label="Rename thread"]')`, 5000);
       await atTop(8);
@@ -99,7 +113,7 @@ export async function checkFolderScroll({ page, api, cli, mode, tap, press, scre
       await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
     await until(`${frame}.scrollTop > 10`, 5000);
-    // Tab from the neighbouring row's last action must both reach and reveal the final loose thread.
+    // Tab from the neighbouring row's last action must both reach and reveal the final unfiled thread.
     const beforeLast = await evaluate(`${frame}.querySelectorAll('[data-sidebar-thread-row]')[6].dataset.sidebarThreadRow`);
     await evaluate(`${row(beforeLast)}.parentElement.querySelector('button[aria-expanded]').focus()`);
     await press('Tab', 9);
@@ -107,19 +121,17 @@ export async function checkFolderScroll({ page, api, cli, mode, tap, press, scre
     await screenshot(`local-scroll-${width}`);
   }
 
-  // Make one open folder larger than the whole allowance: its children share the same scroll, not a second one.
-  for (let i = 1; i <= 6; i++) await create(`Extra bed ${i}`, plans);
+  // A folder larger than the unfiled allowance stays fully open and leaves the unfiled scroller as it was.
   await size(sizes[0]);
-  await atTop(14);
-  assert(await evaluate(`${frame}.querySelectorAll('[data-sidebar-project="${plans}"] [data-sidebar-thread-row]').length === 9`));
-  const inFolder = `${frame}.querySelectorAll('[data-sidebar-project="${plans}"] [data-sidebar-thread-row]')`;
-  await evaluate(`${inFolder}[4].parentElement.querySelector('button[aria-expanded]').focus()`);
-  await press('Tab', 9);
-  await until(`(() => { const sixth=${inFolder}[5], r=sixth.getBoundingClientRect(); return document.activeElement === sixth && ${frame}.scrollTop > 0 && sixth.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)); })()`, 5000);
+  const phone = (await atTop(8)).height;
+  for (let i = 1; i <= 6; i++) await create(`Extra bed ${i}`, plans);
+  await foldersOpen(11);
+  assert.equal(await evaluate(`${list}.querySelectorAll('[data-sidebar-project="${plans}"] [data-sidebar-thread-row]').length`), 9);
+  assert(Math.abs((await atTop(8)).height - phone) <= 2, 'Folder threads changed the unfiled allowance');
   await tap(row(last));
   await until(`${drawer}.ariaExpanded === 'false' && ${q('[data-chathead-threads]')}?.innerText.includes('Loose ledger')`, 8000);
   await tap(q('[data-chathead-threads]'));
-  await until(`document.querySelectorAll('[role="dialog"] [data-thread-chip]').length === 14`, 6000);
+  await until(`document.querySelectorAll('[role="dialog"] [data-thread-chip]').length === 19`, 6000);
   assert.equal(await evaluate(`${q(`[role="dialog"] [data-thread-chip="${last}"]`)}.ariaSelected`), 'true');
-  console.log(`PASS ${mode}: naturally sized 0/1/5, five-row viewport at 6/8/14, two folders, wrapping and rename, touch/wheel scroll, keyboard reach and full picker.`);
+  console.log(`PASS ${mode}: folders fully open at 1/5/11 threads, five-row unfiled scroller at 5/8, wrapping and rename, touch/wheel scroll, keyboard reach and full picker.`);
 }

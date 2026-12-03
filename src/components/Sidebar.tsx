@@ -464,7 +464,8 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
   const eligible = visibleSidebarThreads(ordered, bot.threadId, query, projects, false, routineRuns, Infinity);
   const visibleTasks = (showAll || bulk.active) && !query.trim() ? ordered : eligible;
   const hasHistory = !query && eligible.length < ownTasks.length;
-  const viewport = useThreadViewport(!hidden && tasks.length > 5);
+  const ungrouped = visibleTasks.filter((task) => !projects.some((project) => project.id === task.projectId));
+  const viewport = useThreadViewport(!hidden && ungrouped.length > 5);
   const orderedProjects = orderedThreadFolders(projects, visibleTasks, query);
   const currentFolderOpen = !currentProjectId || !collapsed.has(currentProjectId) || bulk.active || Boolean(query);
   useRevealedThreadRow(currentReveal, selected && !hidden && currentFolderOpen ? bot.threadId : null);
@@ -493,7 +494,6 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
       activityLabel={task.threadId === bot.threadId ? activityLabel : undefined} now={stampClock(threadRecency(task), now)} locale={locale} {...actions}
       selectMode={bulk.active} checked={selection.has(task.threadId)} onToggleSelect={bulk.toggle} />;
   };
-  const ungrouped = visibleTasks.filter((task) => !projects.some((project) => project.id === task.projectId));
   const shownRows = [...orderedProjects.filter((project) => query || bulk.active || !collapsed.has(project.id)).flatMap((project) => visibleTasks.filter((task) => task.projectId === project.id)), ...ungrouped]
     .map((task) => { const thread = currentTaskBot(bot, task.threadId); return { ...task, busy: thread.busy, activity: thread.activity }; });
   const selection = bulk.forRows(shownRows);
@@ -525,7 +525,6 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
       onDrop={(event) => { if (event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) { event.preventDefault(); event.stopPropagation(); resetFolderDrag(); } }}>
       {!hidden && <>
       {bulk.active && <BulkSelectFilters rows={shownRows} selected={selection} now={now} onChange={bulk.setSelected} onDone={bulk.finish} />}
-      <div ref={viewport} data-sidebar-thread-viewport={bot.id} className="overflow-y-auto">
       <div className="space-y-0.5">
       {orderedProjects.map((project) => {
         const index = projects.indexOf(project);
@@ -597,9 +596,10 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
         </div>;
       })}
       {projects.length > 0 && ungrouped.length > 0 && <div className="pl-6 pr-3 pb-1 pt-2 text-[12px] leading-4 text-ink-tertiary">{t("task.list")}</div>}
-      {ungrouped.map(renderThread)}
+      {ungrouped.length > 0 && <div ref={viewport} data-sidebar-thread-viewport={bot.id} className="overflow-y-auto">
+        <div className="space-y-0.5">{ungrouped.map(renderThread)}</div>
+      </div>}
       <HelperThreadGroup tasks={orderedThreadList(helpers)} renderThread={renderThread} />
-      </div>
       </div>
       {reorderError && <p role="alert" className="px-2.5 py-1 text-[12px] text-danger">{reorderError}</p>}
       <span role="status" className="sr-only">{reorderStatus}</span>

@@ -202,9 +202,10 @@ element's job and never a pixel value:
   36px avatar; every row hovers at `bg-ink/[0.06]`. The sidebar is 280px wide
   in both modes; pinned bots are 95 × 92px tiles with a 60px avatar. Pinned
   pages never join them: a bot's pages are in its bot panel's Library tab.
-  In an expanded bot, folders precede unfiled threads. Give the bot's list
-  room for up to five thread rows. Scroll within that list for older threads.
-  The limit belongs to the bot, not each folder or the separate Threads picker.
+  In an expanded bot, folders precede unfiled threads and show all their
+  threads. Give the unfiled threads room for up to five rows, and scroll within
+  that list for older ones. Folders and the separate Threads picker don't count
+  toward the limit.
 - **A room is a feed of its threads** (no switch; a home older than 0.1.181,
   which lacks the feed's routes, keeps the single transcript). Each row is a
   thread's first line, its reply count, who replied and when; a row, a room
