@@ -34,3 +34,6 @@ export const PHONE_LAYOUT = "(max-width: 767.98px)";
 export const coarsePointerNow = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
 
 export const sidebarInlineNow = () => typeof window === "undefined" || !window.matchMedia || window.matchMedia(SIDEBAR_INLINE).matches;
+
+/** A touch screen, the same test as styles.css's `touch:` variant. */
+export const TOUCH_SCREEN = "(hover: none), (pointer: coarse)";

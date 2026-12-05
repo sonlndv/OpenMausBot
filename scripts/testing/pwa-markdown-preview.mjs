@@ -76,7 +76,7 @@ for (const mode of ['Simple', 'Advanced']) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.origin === ${JSON.stringify(url)}) {
       localStorage.setItem('omb-email-gate','skipped'); localStorage.setItem('omb-advanced-mode', '${mode === 'Advanced' ? '1' : '0'}');
-      for(const k of ['omb-analytics-opt-out','omb-simple-mode-prompt','grok-move-2026-11','teams-2026-11b','modelgo-offer-2026-11','whats-new-2026-11b','whats-new-2026-11c','boat-credit-2026-11','github-star-dismissed','updates-consent','together-default','announcement']) localStorage.setItem(k,'1');
+      for(const k of ['omb-analytics-opt-out','omb-simple-mode-prompt','grok-move-2026-11','teams-2026-11b','modelgo-offer-2026-11','whats-new-2026-11b','whats-new-2026-11c','whats-new-2026-12','modelgo-offer-2026-12','cloud-offer-2026-12','boat-credit-2026-11','github-star-dismissed','updates-consent','together-default','announcement']) localStorage.setItem(k,'1');
     }` });
     await send('Page.navigate', { url });
     await until(q('textarea[aria-label^="Message"]'), 25000);

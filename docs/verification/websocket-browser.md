@@ -1,11 +1,15 @@
 # Browser WebSocket delivery
 
-The direct browser tries a same-origin WebSocket by default and accepts it only
-after a valid hello. A silent first connection falls back after three seconds
-spent visible and online.
-A healthy socket gets one replay reconnect before the page stays on SSE. Reload
-with `?liveTransport=sse` to select SSE explicitly. Relay and desktop connections
-keep their existing transport.
+A paired or signed-in direct browser uses a same-origin WebSocket on `/api/events`
+for live updates; commands still use HTTP. A valid `hello` opens the feed.
+A first socket that fails or spends three seconds visible and online without a
+hello switches to server-sent events (SSE). After a working socket disconnects,
+the browser reconnects from its last committed cursor; three consecutive failed
+handshakes switch it to SSE for the rest of the page's lifetime.
+
+Reload with `?liveTransport=sse` to select SSE explicitly. The standard loopback
+hosts (`localhost`, `127.0.0.1` and `[::1]`) use SSE without attempting an
+upgrade. Desktop and encrypted phone relay clients keep their existing transports.
 
 Build and run the isolated browser check:
 
@@ -14,9 +18,11 @@ pnpm build
 OMB_CDP_CHROME=/usr/bin/chromium node scripts/verify-websocket-browser.ts
 ```
 
-The check pairs Chromium with a disposable fake-engine server serving `dist`.
-It opens the root URL without a transport query and sends `probe0`, `probe1`,
-and `probe2` through the real composer. It checks a WebSocket reply, closes the socket during the second reply, and blocks socket
+The check pairs Chromium with a disposable fake-engine server serving `dist`,
+using a `*.localhost` hostname to exercise a paired browser rather than the
+standard loopback transport. It opens the root URL without a transport query
+and sends `probe0`, `probe1`, and `probe2` through the real composer. It checks
+a WebSocket reply, closes the socket during the second reply, and blocks socket
 creation for the third reply to prove SSE fallback. Every prompt must appear
 once in storage. Stored reply paragraphs must appear once and in order in the
 rendered message.

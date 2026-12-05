@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, UserRound } from "lucide-react";
 
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
@@ -7,27 +7,33 @@ import { hiddenFromSidebar, useViewerEmail } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
 import { localizedTaskTitle } from "@/lib/task-title";
-import { useStore, type Bot } from "@/state/store";
+import type { Bot } from "@/state/store";
+import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { orderedThreadList } from "../../shared/wire";
 import { BotAvatar } from "./Avatar";
 import { useSelectThreadPane } from "./OpenPaneActions";
 import { MENU_HEADING, MENU_ROW, MENU_SHEET, MENU_ITEM_SEPARATOR } from "./menu-recipe";
 import { nextMenuIndex } from "./SidebarPopoverMenu";
 import { ThreadSearch } from "./ThreadSearch";
+import { ThreadPickerActions, type ArchiveOpenThread } from "./ThreadSwitcherPill";
 
-type Entry = { owner: Bot; title: string; children?: never; onProfile?: never }
-  | { owner: Bot; title?: never; children: ReactNode; onProfile: () => void };
+type Entry = { owner: Bot; onArchive: ArchiveOpenThread } & (
+  { title: string; children?: never; onProfile?: never } | { title?: never; children: ReactNode; onProfile: () => void }
+);
 
 function Choices({ entry, onClose }: { entry: Entry; onClose: () => void }) {
-  const { state, dispatch } = useStore();
+  const allBots = useStoreSelector(state => state.bots);
+  const dispatch = useStoreDispatch();
   const viewer = useViewerEmail();
   const selectPane = useSelectThreadPane();
   const [pickedBot, setPickedBot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const bots = state.bots.filter(bot => !bot.hidden && !hiddenFromSidebar(bot, viewer));
+  const bots = useMemo(() => allBots.filter(bot => !bot.hidden && !hiddenFromSidebar(bot, viewer)), [allBots, viewer]);
   const browsingBots = Boolean(entry.onProfile) && !pickedBot;
   const owner = entry.onProfile ? bots.find(bot => bot.id === pickedBot) : entry.owner;
-  const tasks = owner?.tasks?.length ? owner.tasks : owner ? [{ threadId: owner.threadId, title: owner.name }] : [];
+  const sorted = useMemo(() => owner?.tasks?.length ? orderedThreadList(owner.tasks) : null, [owner?.tasks]);
+  const tasks = sorted ?? (owner ? [{ threadId: owner.threadId, title: owner.name }] : []);
   const terms = query.trim().toLocaleLowerCase().split(/\s+/);
   const matches = (text: string) => terms.every(term => text.toLocaleLowerCase().includes(term));
   const shownBots = browsingBots ? bots.filter(bot => matches(bot.name)) : [];
@@ -82,6 +88,7 @@ function Choices({ entry, onClose }: { entry: Entry; onClose: () => void }) {
       })}
       {!shownBots.length && !shownTasks.length && <p className="px-2 py-4 text-center text-[13px] text-ink-secondary">{t("task.noMatch", { query })}</p>}
     </div>
+    {!browsingBots && owner?.id === entry.owner.id && <ThreadPickerActions bot={entry.owner} onArchive={entry.onArchive} onClose={onClose} />}
     {browsingBots && entry.onProfile && <>
       <div className={MENU_ITEM_SEPARATOR} role="separator" />
       <button type="button" className={MENU_ROW} onClick={() => { onClose(); entry.onProfile(); }}>

@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 
+import { useThreadsChosenOn } from "./thread-preferences";
+
+/** Desktop remembers unfolded bots; the browser starts unfolded and remembers folded bots. */
 export const UNFOLDED_THREADS_KEY = "omb-unfolded-threads";
 
 export function browserSidebar(): boolean {
@@ -67,11 +70,12 @@ export function threadsUnfolded(botId: string): boolean {
 }
 
 export function useThreadsUnfolded(botId: string): boolean {
+  const listed = useThreadsChosenOn();
   const [unfolded, setUnfolded] = useState(() => threadsUnfolded(botId));
   useEffect(() => {
     const read = () => setUnfolded(threadsUnfolded(botId));
     read();
     return subscribe(read);
   }, [botId]);
-  return unfolded;
+  return listed || unfolded;
 }

@@ -13,8 +13,9 @@ import {
   type FileAttachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
-import { AttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
 import { DraftMarkdownDialog, isMarkdownFile } from "./HtmlFilePreview";
+import { LazyAttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { CitationBadge } from "./CitationUI";
 import type { CitationAttachment } from "@/lib/citations";
 import { t } from "@/lib/i18n";
@@ -210,7 +211,7 @@ export function ComposerAttachments({
                   )}
                 </button>
                 <div className="mt-1 truncate text-[11px] text-ink-tertiary">
-                  {a.uploading ? t("composer.chip.uploading") : sizeText(a.size)}
+                  {a.uploading ? t("composer.chip.uploading") : a.size ? sizeText(a.size) : a.name}
                 </div>
               </Chip>
             ) : (
@@ -219,7 +220,7 @@ export function ComposerAttachments({
           )}
         </div>
       )}
-      {preview && <AttachmentPreviewDialog image={preview} onClose={() => setPreview(null)} />}
+      {preview && <LazyAttachmentPreviewDialog image={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }
@@ -227,7 +228,7 @@ export function ComposerAttachments({
 function DraftFileChip({ file, onRemove }: { file: FileAttachment; onRemove: () => void }) {
   const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
   const contents = <>
-    <FileIcon size={16} className="shrink-0 text-ink-secondary" />
+    <FileTypeIcon name={file.name} size={16} className="text-ink-secondary" />
     <span className="min-w-0">
       <span className="block truncate text-[12px] text-ink">{file.name}</span>
       <span className="block text-[11px] text-ink-tertiary">{sizeText(file.size)}</span>

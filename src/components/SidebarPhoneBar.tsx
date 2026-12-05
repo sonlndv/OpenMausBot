@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { useFeature } from "@/lib/use-feature";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useWebPanels } from "@/lib/web-panel-preferences";
-import { useStore } from "@/state/store";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 import { CloudRoomCard } from "./CloudRoomCard";
 import { CloudUsageCard } from "./CloudUsageMeter";
@@ -16,7 +16,8 @@ import { UpdateIndicator } from "./UpdateIndicator";
 
 /** The phone's bottom bar: a round button for the tools that are rows in the desktop sidebar, and a search pill. */
 export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
-  const { state, dispatch } = useStore();
+  const { activeView, pluginsOpen, webPanelId, hasTeam } = useStoreSelector((state) => ({ activeView: state.activeView, pluginsOpen: state.pluginsOpen, webPanelId: state.webPanelId, hasTeam: Boolean(state.config?.team) }), sameFields);
+  const dispatch = useStoreDispatch();
   const automationsNeedYou = useAutomationsNeedYou();
   const filesReady = useCloudFilesReady();
   const skillBurger = useFeature("skillBurger");
@@ -24,25 +25,25 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
   const panels = useWebPanels();
   const items: SidebarMenuItem[] = [
     ...toolMenuItems({
-      activeView: state.activeView, automationsNeedYou,
+      activeView, automationsNeedYou,
       onAutomations: () => dispatch({ type: "showRoutines", view: "list" }),
       onTeamMap: () => dispatch({ type: "showTeamMap" }),
       onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
       onPublishedApps: () => dispatch({ type: "showPublishedApps" }),
       onSkillBurgers: skillBurger ? () => dispatch({ type: "showSkillBurgers" }) : undefined,
-      onTeamFiles: state.config?.team ? () => dispatch({ type: "showTeamFiles" }) : undefined,
+      onTeamFiles: hasTeam ? () => dispatch({ type: "showTeamFiles" }) : undefined,
     }),
     {
       key: "apps",
       label: t("sidebar.nav.apps"),
       icon: <Puzzle size={18} />,
-      active: state.pluginsOpen,
+      active: pluginsOpen,
       onSelect: () => dispatch({ type: "togglePlugins", open: true }),
     },
     ...(advanced ? panels.map((panel) => ({
       key: `web-panel-${panel.id}`, label: panel.name,
       icon: panel.page ? <AppWindow size={16} /> : <Globe size={16} />,
-      active: state.activeView === "web-panel" && state.webPanelId === panel.id,
+      active: activeView === "web-panel" && webPanelId === panel.id,
       onSelect: () => dispatch({ type: "showWebPanel", id: panel.id }),
     })) : []),
   ];

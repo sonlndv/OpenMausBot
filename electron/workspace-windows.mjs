@@ -7,7 +7,7 @@ import { createSavedWindowSession } from "./saved-window-session.mjs";
 
 const focus = win => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 
-export function installWorkspaceWindows({ primary, canOpenPlace, places, savedOrigin, profileDir, prepareProfile, dataDir, runningDir, switching, environment, bounds, icon, log }) {
+export function installWorkspaceWindows({ primary, canOpenPlace, places, savedOrigin, profileDir, prepareProfile, dataDir, runningDir, switching, environment, receiveBoatSignIn, bounds, icon, log }) {
   const servers = new Map();
   const saved = new Map();
   const views = new Map();
@@ -43,7 +43,7 @@ export function installWorkspaceWindows({ primary, canOpenPlace, places, savedOr
     servers.set(dir, owner);
     owner.ready = (async () => {
       const runtime = await startProfileServer({ dir, resourcesPath: process.resourcesPath, userData: app.getPath("userData"), env: environment(),
-        fork: (...args) => utilityProcess.fork(...args), prepare: () => prepareProfile(profile),
+        fork: (...args) => utilityProcess.fork(...args), prepare: () => prepareProfile(profile), receiveBoatSignIn,
         onStarted: stopped => { owner.stopped = stopped; }, onExit: release, signal: controller.signal, log });
       controller.signal.throwIfAborted();
       const browser = session.fromPartition(`workspace-${randomUUID()}`);

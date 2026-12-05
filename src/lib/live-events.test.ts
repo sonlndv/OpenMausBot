@@ -559,7 +559,7 @@ describe("the WebSocket feed", () => {
     stop();
   });
 
-  it("replays from the committed cursor once then remains on SSE", async () => {
+  it("reconnects repeatedly over WebSocket from the committed cursor", async () => {
     const h = socketHarness();
     const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, h.platform);
     h.sockets[0]!.message({ kind: "hello", cursor: "epoch:1", resumed: false });
@@ -572,29 +572,46 @@ describe("the WebSocket feed", () => {
     expect(h.sockets[1]!.url).toContain("since=epoch%3A2");
     h.sockets[1]!.message({ kind: "hello", cursor: "epoch:2", resumed: true });
     h.sockets[1]!.error();
-    expect(h.sources).toHaveLength(1);
-    expect(h.sources[0]!.url).toContain("since=epoch%3A2");
-    expect(h.fallback).toHaveBeenCalledOnce();
-    h.sources[0]!.error();
-    expect(h.sources).toHaveLength(1);
+    expect(h.sources).toHaveLength(0);
     vi.advanceTimersByTime(1_000);
-    expect(h.sources).toHaveLength(2);
+    expect(h.sockets).toHaveLength(3);
+    expect(h.sockets[2]!.url).toContain("since=epoch%3A2");
+    expect(h.sources).toHaveLength(0);
     stop();
   });
 
-  it("does not spend the hello budget while hidden or offline", () => {
+  it("resumes the remaining hello budget after a hidden or offline interval", () => {
     const h = socketHarness();
-    const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, h.platform);
+    const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, { ...h.platform, now: Date.now });
+    vi.advanceTimersByTime(2_000);
     h.setVisible(false);
-    vi.advanceTimersByTime(10_000);
-    h.setVisible(true);
+    h.documentTarget.emit("visibilitychange");
+    vi.advanceTimersByTime(60_000);
     h.setOnline(false);
-    vi.advanceTimersByTime(10_000);
-    expect(h.sources).toHaveLength(0);
+    h.windowTarget.emit("offline");
+    h.setVisible(true);
+    h.documentTarget.emit("visibilitychange");
+    vi.advanceTimersByTime(60_000);
     h.setOnline(true);
-    vi.advanceTimersByTime(3_000);
+    h.windowTarget.emit("online");
+    vi.advanceTimersByTime(999);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.sources).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(h.sockets[0]!.close).toHaveBeenCalledOnce();
     expect(h.sources).toHaveLength(1);
     stop();
+  });
+
+  it("clears the handshake timer after hello and releases all timers on close", async () => {
+    const h = socketHarness();
+    const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, h.platform);
+    expect(vi.getTimerCount()).toBe(2);
+    h.sockets[0]!.message({ kind: "hello", cursor: "epoch:1", resumed: false });
+    await Promise.resolve();
+    expect(vi.getTimerCount()).toBe(1);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("keeps snapshot failure separate from transport failure", async () => {
@@ -626,13 +643,51 @@ describe("the WebSocket feed", () => {
     stop();
   });
 
-  it("falls back when constructing a WebSocket throws", () => {
+  it("falls back to the event stream when the socket cannot be made", () => {
     const h = harness();
+    const socket = vi.fn(() => { throw new Error("unsupported"); });
     const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, {
-      ...h.platform, createWebSocket: () => { throw new Error("unsupported"); }, onTransportFallback: vi.fn(),
+      ...h.platform, createWebSocket: socket,
     });
     vi.advanceTimersByTime(500);
+    expect(socket).toHaveBeenCalledTimes(1);
     expect(h.sources).toHaveLength(1);
+    stop();
+  });
+
+  it("falls back to the event stream for good when the first socket never says hello, as behind a proxy that blocks upgrades", () => {
+    const h = socketHarness();
+    const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, h.platform);
+    h.sockets[0]!.error();
+    vi.advanceTimersByTime(500);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.sources).toHaveLength(1);
+    h.sources[0]!.error();
+    vi.advanceTimersByTime(1_000);
+    expect(h.sockets).toHaveLength(1);
+    expect(h.sources).toHaveLength(2);
+    stop();
+  });
+
+  it("falls back to the event stream after a socket that worked fails its handshake three times in a row", async () => {
+    const h = socketHarness();
+    const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, h.platform);
+    h.sockets[0]!.message({ kind: "hello", cursor: "epoch:1", resumed: false });
+    await Promise.resolve();
+    h.sockets[0]!.message({ kind: "message" }, "epoch:2");
+    h.sockets[0]!.error();
+    const opened = () => h.sockets.length + h.sources.length;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      for (let waited = 0; opened() < attempt + 1 && waited < 20_000; waited += 100) vi.advanceTimersByTime(100);
+      expect(h.sockets).toHaveLength(attempt + 1);
+      expect(h.sources).toHaveLength(0);
+      h.sockets[attempt]!.error();
+    }
+    for (let waited = 0; opened() < 5 && waited < 20_000; waited += 100) vi.advanceTimersByTime(100);
+    expect(h.sockets).toHaveLength(4);
+    expect(h.sources).toHaveLength(1);
+    expect(h.sources[0]!.url).toContain("since=epoch%3A2");
+    expect(h.fallback).toHaveBeenCalledOnce();
     stop();
   });
 
@@ -678,6 +733,18 @@ describe("browser transport selection", () => {
     expect(h.sockets).toHaveLength(0);
     expect(h.streams).toHaveLength(1);
     stop();
+  });
+
+  it("keeps the fallback across subscriptions on the same page", () => {
+    const h = browser();
+    const close = h.open();
+    h.sockets[0]!.error();
+    expect(h.streams).toHaveLength(1);
+    close();
+    const closeAgain = h.open();
+    expect(h.sockets).toHaveLength(1);
+    expect(h.streams).toHaveLength(2);
+    closeAgain();
   });
 
   it("keeps the relay link ahead of direct browser transports", () => {

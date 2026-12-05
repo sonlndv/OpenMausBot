@@ -1,3 +1,4 @@
+import { useSharedClock } from "@/lib/shared-clock";
 import { startPaneDrag } from "@/lib/workspace-pane-drag";
 import { WorkspaceChatContext, FocusedWorkspaceThread } from "@/state/workspace-chat-context";
 import { useSelectThreadPane, OpenPaneActions } from "./OpenPaneActions";
@@ -118,18 +119,38 @@ export function partitionHelperThreads<T extends ThreadRowTask>(tasks: T[], acti
 }
 
 export function HelperThreadGroup<T>({ tasks, renderThread }: { tasks: T[]; renderThread: (task: T) => ReactNode }) {
+  return <FoldedThreadGroup kind="helper" label={t("task.helperGroup")} tasks={tasks} renderThread={renderThread} />;
+}
+
+/** A closed group of thread rows under a heading with its count, opened in place. */
+function FoldedThreadGroup<T>({ kind, label, tasks, renderThread }: { kind: "helper" | "archived"; label: string; tasks: T[]; renderThread: (task: T) => ReactNode }) {
   const [open, setOpen] = useState(false);
   if (tasks.length === 0) return null;
-  const label = t("task.helperGroup");
-  return <div data-sidebar-helper-threads="">
+  return <div data-sidebar-helper-threads={kind === "helper" ? "" : undefined} data-sidebar-archived-threads={kind === "archived" ? "" : undefined}>
     <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} aria-label={t(open ? "task.collapseNamed" : "task.expandNamed", { name: label })}
-      className="flex min-h-8 w-full items-center gap-1.5 rounded-md py-1 pl-1.5 pr-3 text-left text-[12px] text-ink-secondary hover:bg-raised/30 hover:text-ink">
-      <ChevronRight aria-hidden="true" size={12} className={cn("shrink-0 transition-transform", open && "rotate-90")} />
+      className="flex min-h-8 w-full items-center gap-1.5 rounded-md py-1 ps-1.5 pe-3 text-start text-[12px] text-ink-secondary hover:bg-raised/30 hover:text-ink">
+      <ChevronRight aria-hidden="true" size={12} className={cn("shrink-0 transition-transform", open ? "rotate-90" : "rtl:-scale-x-100")} />
       <span className="truncate">{label}</span>
       <span className="shrink-0 text-[12px] opacity-50">{tasks.length}</span>
     </button>
     {open && <div role="group" aria-label={label}>{tasks.map(renderThread)}</div>}
   </div>;
+}
+
+/** Archived chats leave the open list unless pinned or currently on screen. */
+export function sidebarArchivedThreads<T extends ThreadRowTask>(tasks: T[], activeId: string): T[] {
+  return orderedThreadList(tasks.filter((task) => isArchived(task) && task.pinned !== true && task.threadId !== activeId));
+}
+
+/** Search, bulk selection and Show all keep every chat in place. Otherwise archived chats move into their own section. */
+export function archivedAside<T extends ThreadRowTask>(ownTasks: T[], activeId: string, query: string, inPlace: boolean): { archived: T[]; away: (task: { threadId: string }) => boolean } {
+  const archived = query.trim() || inPlace ? [] : sidebarArchivedThreads(ownTasks, activeId);
+  const awayIds = new Set(archived.map((task) => task.threadId));
+  return { archived, away: (task) => awayIds.has(task.threadId) };
+}
+
+export function ArchivedThreadGroup<T>({ tasks, renderThread }: { tasks: T[]; renderThread: (task: T) => ReactNode }) {
+  return <FoldedThreadGroup kind="archived" label={t("task.archivedGroup")} tasks={tasks} renderThread={renderThread} />;
 }
 
 /** Default list shows each routine's newest run only; older runs stay under "Show all". */
@@ -187,44 +208,8 @@ export function useRevealedThreadRow(reveal: AppState["revealThread"], currentTh
   }, [reveal, currentThreadId]);
 }
 
-type RelativeClock = {
-  win: Window & typeof globalThis;
-  doc: Document;
-  timer: number;
-  sync: () => void;
-  listeners: Set<(now: number) => void>;
-};
-let sharedRelativeClock: RelativeClock | null = null;
-
 export function useRelativeNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (sharedRelativeClock && (sharedRelativeClock.win !== window || sharedRelativeClock.doc !== document)) {
-      sharedRelativeClock = null;
-    }
-    if (!sharedRelativeClock) {
-      const listeners = new Set<(next: number) => void>();
-      const win = window, doc = document;
-      const sync = () => {
-        if (doc.visibilityState !== "visible") return;
-        const next = Date.now();
-        for (const notify of listeners) notify(next);
-      };
-      sharedRelativeClock = { win, doc, timer: win.setInterval(sync, 30_000), sync, listeners };
-      doc.addEventListener("visibilitychange", sync);
-    }
-    const clock = sharedRelativeClock;
-    clock.listeners.add(setNow);
-    return () => {
-      clock.listeners.delete(setNow);
-      if (clock.listeners.size === 0) {
-        clock.win.clearInterval(clock.timer);
-        clock.doc.removeEventListener("visibilitychange", clock.sync);
-        if (sharedRelativeClock === clock) sharedRelativeClock = null;
-      }
-    };
-  }, []);
-  return now;
+  return useSharedClock(30_000);
 }
 const attentionRank = (task: ThreadRowTask, activeId: string): number => {
   if (task.activity === "waiting-on-you") return 0;
@@ -309,6 +294,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(task.title);
   const displayTitle = localizedTaskTitle(task.title);
+  const previewAsTitle = !panel && Boolean(preview) && (!task.title || task.title === "New thread");
   const finishing = useRef(false);
   const actionRef = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -345,7 +331,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
     if (returnFocus) requestAnimationFrame(() => actionRef.current?.focus({ preventScroll: true }));
   };
   const heading = <span className={cn("flex min-w-0 flex-1 items-baseline gap-1.5", panel && "pe-6")}>
-    <span dir="auto" className={cn("min-w-0 flex-1 max-w-max [overflow-wrap:anywhere] md:truncate", task.unread && "font-semibold text-ink", (closed || archived || snoozed) && !current && "text-ink-tertiary")}>{displayTitle}</span>
+    <span dir="auto" title={previewAsTitle ? preview : undefined} className={cn("min-w-0 flex-1 max-w-max [overflow-wrap:anywhere] md:truncate", task.unread && "font-semibold text-ink", (closed || archived || snoozed) && !current && "text-ink-tertiary")}>{previewAsTitle ? preview : displayTitle}</span>
     {task.unread && <ThreadUnreadDot />}
     {byline && (
       <span className="min-w-0 max-w-[45%] shrink truncate font-normal text-ink-tertiary">{byline}</span>
@@ -388,11 +374,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow({ task, ownerId, 
           {isWorking(task) && <span data-thread-working="" className="flex items-center gap-1 text-[12px] font-normal text-success">
             {t("chat.activity.working")}{task.turnStartedAt ? <><span aria-hidden="true">·</span><WorkingTimer since={task.turnStartedAt} /></> : null}
           </span>}
+        </span> : preview && !previewAsTitle ? <span className="flex min-w-0 flex-1 flex-col">
+          {heading}
+          <span dir="auto" title={preview} className="min-w-0 truncate text-[12px] font-normal leading-4 text-ink-tertiary">{preview}</span>
         </span> : heading}
       </button>}
       {!renaming && advanced && task.link && <a href={task.link} target="_blank" rel="noreferrer" dir="ltr" title={task.link} aria-label={t("task.openLink", { link: threadLinkLabel(task.link) ?? task.link })}
         className={cn("shrink-0 rounded px-1 font-mono text-[12px] text-ink-secondary hover:bg-raised hover:text-ink outline-none focus-visible:ring-1 focus-visible:ring-accent/60 [unicode-bidi:isolate]", panel ? "mt-2.5" : "max-md:col-start-2 max-md:row-start-1 max-md:row-span-2 max-md:max-w-20 max-md:truncate")}>{threadLinkLabel(task.link) ?? t("task.link")}</a>}
-      {!renaming && <span className={cn("flex shrink-0 items-center gap-2 px-1", panel ? "pt-2.5 empty:hidden" : "max-md:col-start-1 max-md:row-start-2 max-md:ps-6 max-md:pb-1.5 max-md:empty:hidden", selectMode && "max-md:ps-7")} onClick={choose} onContextMenu={contextMenu}>
+      {!renaming && <span className={cn("flex shrink-0 cursor-pointer select-none items-center gap-2 px-1", panel ? "pt-2.5 empty:hidden" : "max-md:col-start-1 max-md:row-start-2 max-md:ps-6 max-md:pb-1.5 max-md:empty:hidden", selectMode && "max-md:ps-7")} onClick={choose} onContextMenu={contextMenu}>
         {updatedLabel && !panel && <time dateTime={new Date(updatedAt).toISOString()} className="shrink-0 tabular-nums text-[12px] font-medium leading-4 text-ink-secondary">{updatedLabel}</time>}
         {task.pinned === true && <Pin size={11} className="shrink-0 text-ink-secondary" aria-label={t("sidebar.bot.pin")} />}
         {task.activity === "waiting-on-you" ? <span className="shrink-0 text-[12px] font-medium leading-4 text-warning">{t("task.waiting")}</span> : isWaitingOnTeammate(task) ? <Clock3 size={11} className="shrink-0 text-ink-secondary" aria-label={t("task.waitingOnTeammate")} /> : isWorking(task) && !panel ? <Loader2 size={11} className="shrink-0 animate-spin text-success" aria-label={activityLabel ?? t("chat.activity.working")} /> : task.queued ? <span className="shrink-0 text-[10px] text-ink-secondary">{t("task.queued")}</span> : null}
@@ -411,7 +400,7 @@ export type ThreadMenuAt = { left: number; top: number };
 /** The menu's width (`w-[220px]`), for a control that lines the menu up with its own end. */
 export const THREAD_MENU_WIDTH = 220;
 export const threadMenuAt = (x: number, y: number): ThreadMenuAt =>
-  ({ left: Math.max(8, Math.min(x, window.innerWidth - 228)), top: Math.max(8, Math.min(y, window.innerHeight - 230)) });
+  ({ left: Math.max(8, Math.min(x, window.innerWidth - THREAD_MENU_WIDTH - 8)), top: Math.max(8, y) });
 
 type ThreadMenuProps = Pick<ThreadRowProps, "task" | "ownerId" | "folders" | "onRegenerateTitle" | "onDelete" | "onMove" | "onArchive" | "onPin"
   | "onSnooze" | "onLink" | "onRefreshPermissions" | "onSetClosed" | "onMemory"> & {
@@ -458,30 +447,18 @@ export function useThreadRowMenu({ task, displayTitle, ownerId, folders, menu, s
   };
   useEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
     const outside = (event: MouseEvent) => {
       if (event.target instanceof Node && !menuRef.current?.contains(event.target) && !actionRef.current?.contains(event.target)) setMenu(null);
     };
     window.addEventListener("mousedown", outside);
     return () => window.removeEventListener("mousedown", outside);
   }, [menu, setMenu, actionRef]);
-  useEffect(() => {
-    if (!menu || !menuRef.current) return;
-    const keepOnScreen = () => {
-      const el = menuRef.current;
-      if (!el) return;
-      const top = Math.max(8, window.innerHeight - el.offsetHeight - 8);
-      setMenu((current) => (current && current.top > top ? { ...current, top } : current));
-    };
-    keepOnScreen();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keepOnScreen);
-    observer?.observe(menuRef.current);
-    window.addEventListener("resize", keepOnScreen);
-    return () => { observer?.disconnect(); window.removeEventListener("resize", keepOnScreen); };
-  }, [menu, setMenu]);
   return <>
-    {menuMotion.shown && menuMotion.value && createPortal(<div ref={menuRef} data-thread-overlay role="group" aria-label={t("task.actions", { title: displayTitle })} style={menuMotion.value}
-      className={cn("fixed z-50 max-h-[calc(100vh-16px)] w-[220px] overflow-y-auto", MENU_SHEET, menuMotion.className)} {...menuMotion.exitProps}
+    {menuMotion.shown && menuMotion.value && createPortal(<div ref={menuRef} data-thread-overlay role="group" aria-label={t("task.actions", { title: displayTitle })}
+      // Fit the measured height in the very first layout. Moving the menu in an effect can put another action under a tap.
+      style={{ ...menuMotion.value, transform: `translateY(min(0px, calc(100dvh - ${menuMotion.value.top + 8}px - 100%)))` }}
+      className={cn("fixed z-50 max-h-[calc(100dvh-16px)] w-[220px] overflow-y-auto", MENU_SHEET, menuMotion.className)} {...menuMotion.exitProps}
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMenu(null); actionRef.current?.focus(); } }}>
       <OpenPaneActions ownerId={ownerId} threadId={task.threadId} onClose={() => setMenu(null)} />
       {advanced && <button type="button" onClick={copyLink} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] leading-[18px] text-ink hover:bg-menu-hover"><Link2 size={16} />{t("task.copyLink")}</button>}

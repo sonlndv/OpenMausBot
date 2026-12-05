@@ -75,7 +75,7 @@ export function OpenPaneActions({ ownerId, threadId, onClose, menu }: Target & {
 export function ThreadSplitMenu({ ownerId, threadId, title, hideable }: Target & { title: string; hideable: boolean }) {
   const items = usePaneOptions({ ownerId, threadId });
   if (!items.length) return null;
-  return <div data-thread-split-menu="" className={`absolute ${hideable ? "end-7" : "end-1"} opacity-0 group-hover/label:opacity-100 group-focus-within/label:opacity-100`}
+  return <div data-thread-split-menu="" className={`absolute ${hideable ? "end-7" : "end-1"} opacity-0 group-hover/label:opacity-100 group-focus-within/label:opacity-100 touch:static touch:shrink-0 touch:opacity-100`}
     onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <SidebarPopoverMenu items={items} ariaLabel={t("task.actions", { title })} align="end"
       triggerClassName="flex size-6 items-center justify-center rounded-md bg-app text-ink-secondary hover:bg-raised focus-visible:ring-1 focus-visible:ring-focus"

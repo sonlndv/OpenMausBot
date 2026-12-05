@@ -27,6 +27,12 @@ vi.mock("../DesktopCapabilities", async (importOriginal) => ({
 vi.mock("../Avatar", () => ({ BotAvatar: () => null, MausAvatar: () => null }));
 vi.mock("../AvatarImageGenerator", () => ({ AvatarImageGenerator: () => null }));
 vi.mock("@/lib/use-organization-branding", () => ({ useOrganizationBranding: () => null }));
+vi.mock(import("@/lib/default-bot"), async (importOriginal) => ({
+  ...await importOriginal(), useViewerEmail: () => null,
+}));
+vi.mock(import("@/lib/cloud-guest"), async (importOriginal) => ({
+  ...await importOriginal(), useCanWriteIn: (_threadId: string, level?: string) => level !== "view",
+}));
 const stub = (name: string) => (props: Record<string, unknown>) =>
   createElement("div", { [`data-stub-${name}`]: true, "data-editing-instructions": props.editingInstructions === true ? "true" : undefined });
 vi.mock("./DetailsTab", () => ({ DetailsTab: stub("details") }));
@@ -238,33 +244,56 @@ describe("the chat header's pill", () => {
     return { header, onToggle, done: () => { flushSync(() => headerRoot.unmount()); header.remove(); } };
   };
 
-  it("names the bot, opens the bot panel, and dots another conversation that needs a look", () => {
+  it("names the bot, opens its profile from the bot picker, and dots another conversation that needs a look", () => {
     const { header, onToggle, done } = pill();
     try {
-      const button = header.querySelector<HTMLButtonElement>("[data-chathead-pill]")!;
+      const button = header.querySelector<HTMLButtonElement>('[data-tour="bot-pill"]')!;
       expect(button.textContent).toBe("Scout");
-      expect(button.getAttribute("aria-label")).toBe("Open Scout's profile");
+      expect(button.getAttribute("aria-label")).toBe("Bots · Scout");
       expect(button.getAttribute("aria-expanded")).toBe("false");
       expect(button.hasAttribute("aria-controls")).toBe(false);
       expect(header.querySelector("[data-chathead-chevron]")).not.toBeNull();
       expect(header.querySelector("[data-chathead-elsewhere]")!.getAttribute("aria-label")).toBe("Other activity (1)");
       click(button);
-      expect(onToggle).toHaveBeenCalledOnce();
+      expect(onToggle).not.toHaveBeenCalled();
+      click([...header.querySelectorAll("button")].find(item => item.textContent === "Open Scout's profile") ?? null);
+      expect(onToggle).toHaveBeenCalledExactlyOnceWith(true);
     } finally {
       done();
     }
   });
 
-  it("says the panel is open and points at it, then hides the hover chevron", () => {
+  it("keeps the bot picker independent of the open profile panel", () => {
     fixture.settingsOpen = true;
     const { header, done } = pill();
     try {
-      const button = header.querySelector<HTMLButtonElement>("[data-chathead-pill]")!;
+      const button = header.querySelector<HTMLButtonElement>('[data-tour="bot-pill"]')!;
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      click(button);
+      expect(document.getElementById(button.getAttribute("aria-controls")!)).toBe(header.querySelector('[role="dialog"]'));
       expect(button.getAttribute("aria-expanded")).toBe("true");
-      expect(button.getAttribute("aria-controls")).toBe("bot-panel");
-      expect(header.querySelector("[data-chathead-chevron]")).toBeNull();
     } finally {
       fixture.settingsOpen = false;
+      done();
+    }
+  });
+
+  it("archives the desktop picker's current conversation and can undo after the picker closes", () => {
+    const { header, done } = pill({ bot: { ...withTasks, mainThreadId: "other" } });
+    try {
+      click(header.querySelector("[data-chathead-conversation]")!.closest("button"));
+      click(header.querySelector("[data-thread-chip-archive]"));
+      expect(header.querySelector('[role="dialog"]')).toBeNull();
+      expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([
+        { type: "switchTask", botId: "scout", threadId: "other" },
+        { type: "updateTask", botId: "scout", threadId: "thread-scout", patch: { archivedAt: expect.any(Number) } },
+      ]);
+      click(document.querySelector('[role="status"] button'));
+      expect(fixture.dispatch.mock.calls.slice(-2).map(([action]) => action)).toEqual([
+        { type: "updateTask", botId: "scout", threadId: "thread-scout", patch: { archivedAt: null } },
+        { type: "switchTask", botId: "scout", threadId: "thread-scout" },
+      ]);
+    } finally {
       done();
     }
   });
@@ -272,9 +301,11 @@ describe("the chat header's pill", () => {
   it("names the conversation on screen when it is not the bot's main one", () => {
     const { header, done } = pill({ bot: { ...withTasks, mainThreadId: "other" } });
     try {
-      const button = header.querySelector<HTMLButtonElement>("[data-chathead-pill]")!;
+      const button = header.querySelector("[data-chathead-conversation]")!.closest("button")!;
       expect(header.querySelector("[data-chathead-conversation]")!.textContent).toBe("Plan the launch");
-      expect(button.getAttribute("aria-label")).toBe("Open Scout's profile, Plan the launch");
+      expect(button.getAttribute("aria-label")).toBe("All threads");
+      click(button);
+      expect(header.querySelector('[data-thread-choice="thread-scout"]')!.getAttribute("aria-current")).toBe("true");
       expect(header.querySelector("[data-chathead-chevron]")).toBeNull();
     } finally {
       done();

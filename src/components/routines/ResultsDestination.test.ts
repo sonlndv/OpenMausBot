@@ -16,6 +16,8 @@ const bot = {
     { threadId: "health", title: "Fleet health", projectId: "management" },
     { threadId: "health-loose", title: "Fleet health" },
     { threadId: "execution", title: "Internal run", routineRunId: "run-1" },
+    { threadId: "archived", title: "Archived reports", archivedAt: 1 },
+    { threadId: "closed", title: "Closed reports", closedBy: { botId: "pepper", name: "Pepper", at: 1 } },
   ],
 } as Bot;
 
@@ -44,10 +46,10 @@ const key = (element: Element, init: KeyboardEventInit) =>
 const options = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>("[data-destination-option]")];
 
 describe("the destination row", () => {
-  it("names the default chat and shows a real thread with its folder, full text reachable", async () => {
+  it("names the automatic policy and shows a real thread with its folder, full text reachable", async () => {
     const { host, render } = await mount({ bot, value: null, onChange: vi.fn() });
     expect(host.textContent).toContain("Post future results to");
-    expect(host.textContent).toContain("Default chat · Everyday chat");
+    expect(host.textContent).toContain("Same thread as last time");
     expect(buttonByText(host, "Change")).toBeDefined();
     await render({ bot, value: "health", onChange: vi.fn() });
     const current = host.querySelector("[title]")!;
@@ -60,6 +62,11 @@ describe("the destination row", () => {
     expect(host.textContent).toContain("New results thread (created when you save)");
   });
 
+  it("names the previous thread in the default option when it is available", () => {
+    const html = renderToStaticMarkup(createElement(ResultsDestination, { bot, value: null, lastReportedThreadId: "health", onChange: vi.fn() }));
+    expect(html).toContain("Same thread as last time (Fleet health)");
+  });
+
   it("shows a missing pinned thread honestly as a warning, never as the default", async () => {
     const { host } = await mount({ bot, value: "deleted-or-foreign", onChange: vi.fn() });
     const current = host.querySelector("[title]")!;
@@ -70,11 +77,12 @@ describe("the destination row", () => {
 });
 
 describe("the destination picker", () => {
-  it("offers exactly three intentions, naming the default, and only browsing reveals the list", async () => {
+  it("distinguishes automatic routing from pinning the main chat and only browsing reveals threads", async () => {
     const onChange = vi.fn();
     const { host } = await mount({ bot, value: null, onChange });
     await click(buttonByText(host, "Change"));
     expect(options(host).map((option) => option.textContent)).toEqual([
+      "Same thread as last time",
       "Use default chatDefault chat · Everyday chat",
       "Choose an existing thread…",
       "Create a dedicated results thread",
@@ -82,8 +90,11 @@ describe("the destination picker", () => {
     expect(host.querySelector("input")).toBeNull();
     expect(document.activeElement).toBe(options(host)[0]);
     await click(buttonByText(host, "Use default chat"));
-    expect(onChange).toHaveBeenCalledWith(null);
+    expect(onChange).toHaveBeenCalledWith("main");
     expect(options(host)).toHaveLength(0);
+    await click(buttonByText(host, "Change"));
+    await click(buttonByText(host, "Same thread as last time"));
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
   it("lists the bot's threads without run threads, folders telling duplicate titles apart, and search filters", async () => {
@@ -92,7 +103,7 @@ describe("the destination picker", () => {
     await click(buttonByText(host, "Change"));
     await click(buttonByText(host, "Choose an existing thread…"));
     expect(host.textContent).not.toContain("Internal run");
-    const rows = options(host).slice(2, -1).map((option) => option.textContent);
+    const rows = options(host).slice(3, -1).map((option) => option.textContent);
     expect(rows).toEqual(["Everyday chatNo folder", "Fleet healthOMB management", "Fleet healthNo folder"]);
     const search = host.querySelector("input")!;
     expect(search.getAttribute("aria-label")).toBe("Find a thread");

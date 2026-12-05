@@ -6,8 +6,10 @@ import { ChevronRight, Clock3, Loader2, Pin, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { nextRename } from "@/lib/rename";
+import { imeComposing } from "@/lib/send-key";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { setThreadsUnfolded, useThreadsUnfolded } from "@/lib/thread-fold-preferences";
+import { useThreadsChosenOn } from "@/lib/thread-preferences";
 import type { Action, AppState, Bot } from "@/state/store";
 import { botOpensTo } from "@/state/thread-navigation";
 import { canUnfold, openThreadPinned, threadLabels, type LabelRow } from "./sidebar-thread-labels";
@@ -32,10 +34,12 @@ type FillBot = FoldBot & Pick<Bot, "threadId" | "switchingTo">;
 
 export const threadLabelsId = (botId: string) => `thread-labels-${botId}`;
 
-/** Simple mode's chevron on a bot row: unfolds the bot's threads under it. A bot with one thread gets New thread here. */
+/** Simple mode's chevron on a bot row: unfolds the bot's threads under it. A bot with one thread, or every bot row while
+ * threads in the sidebar are on, gets New thread here. */
 export function ThreadFoldChevron({ bot, dispatch }: { bot: FoldBot; dispatch: Dispatch<Action> }) {
   const unfolded = useThreadsUnfolded(bot.id);
-  if (!canUnfold(bot)) {
+  const listed = useThreadsChosenOn();
+  if (listed || !canUnfold(bot)) {
     return <button type="button" data-bot-new-thread={bot.id} aria-label={t("task.newShort")} title={t("task.newShort")}
       onClick={() => dispatch({ type: "newTask", botId: bot.id })} className={SLOT}><Plus size={14} /></button>;
   }
@@ -70,7 +74,9 @@ function StatusMark({ row }: { row: LabelRow }) {
 export function SidebarThreadLabels({ bot, selected, drafting = false, rowThreadId, pendingQueued, dispatch }: {
   bot: Bot; selected: boolean; drafting?: boolean; rowThreadId: string; pendingQueued: AppState["pendingQueued"]; dispatch: Dispatch<Action>;
 }) {
+  const listed = useThreadsChosenOn();
   const unfolded = useThreadsUnfolded(bot.id) && canUnfold(bot);
+  const foldable = unfolded && !listed;
   const selectPane = useSelectThreadPane();
   const canDrag = Boolean(useContext(WorkspaceChatContext));
   const focused = useContext(FocusedWorkspaceThread);
@@ -137,7 +143,7 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
       : event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : null;
     if (to !== null) { event.preventDefault(); focusItem(to); return; }
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); list[at]?.click(); return; }
-    if (event.key === "ArrowLeft" && unfolded) {
+    if (event.key === "ArrowLeft" && foldable) {
       event.preventDefault();
       setThreadsUnfolded(bot.id, false);
       document.querySelector<HTMLElement>(`[data-bot-threads-fold="${CSS.escape(bot.id)}"]`)?.focus();
@@ -182,7 +188,8 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
                 onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDraft(event.target.value)}
                 onBlur={() => finishRename(row, true, false)} onClick={(event) => event.stopPropagation()}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); finishRename(row, true, true); }
+                  if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
+                  if (event.key === "Enter") { event.preventDefault(); finishRename(row, true, true); }
                   if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finishRename(row, false, true); }
                 }}
                 className="-ms-1.5 h-7 min-w-0 flex-1 rounded-md border border-focus bg-transparent px-1.5 text-[13px] text-ink outline-none" />

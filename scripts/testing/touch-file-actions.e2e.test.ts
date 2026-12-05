@@ -67,18 +67,29 @@ async function tap(page: HeadlessPage, selector: string, fileAction = true) {
   } else {
     await page.evaluate(`${target}.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })`);
   }
-  try {
-    await page.until(point, 5_000);
-  } catch (error) {
+  // Draft wrapping and the following transcript both resize after a frame. A centre that
+  // is hittable for only one layout is not yet a tap target in the painted viewport.
+  const touchPoint = await page.evaluate(`(async () => {
+    const deadline = performance.now() + 5000;
+    let previous = null;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const current = ${point};
+      if (previous && current && previous.x === current.x && previous.y === current.y) return current;
+      previous = current;
+    }
+    return null;
+  })()`);
+  if (!touchPoint) {
     const details = await page.evaluate(`(() => {
       const e = ${target}, r = e.getBoundingClientRect(), x = r.left+r.width/2, y = r.top+r.height/2;
       return { viewport:[innerWidth,innerHeight,visualViewport.width,visualViewport.height], rect:r.toJSON(),
         hits:document.elementsFromPoint(x,y).slice(0,6).map(el=>el.outerHTML.split('>')[0]),
         scroll:Array.from(document.querySelectorAll('*')).filter(el=>el.contains(e)&&el.scrollHeight>el.clientHeight+1).map(el=>[el.className,el.scrollTop,el.clientHeight,el.scrollHeight]) };
     })()`);
-    throw new Error(`Cannot tap ${selector}: ${JSON.stringify({ lastGesture, ...details })}`, { cause: error });
+    throw new Error(`Cannot tap ${selector}: ${JSON.stringify({ lastGesture, ...details })}`);
   }
-  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await page.evaluate(point)] });
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint] });
   await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 

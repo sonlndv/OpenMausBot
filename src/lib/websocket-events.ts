@@ -1,4 +1,12 @@
-import type { LiveEventSourceLike } from "./relay-server";
+import { relayLink, type LiveEventSourceLike } from "./relay-server";
+
+/** Local browser windows normally use the SSE loopback path; sockets require a cookie-backed session. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export function isDirectWebBrowser(): boolean {
+  return typeof window !== "undefined" && typeof WebSocket === "function" && !window.ogb?.platform && !relayLink()
+    && !LOOPBACK_HOSTS.has(window.location?.hostname ?? "");
+}
 
 export function websocketEvents(url: string): LiveEventSourceLike {
   const endpoint = new URL(url, window.location.href);

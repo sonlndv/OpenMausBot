@@ -8,7 +8,7 @@ import { useTeamPeople } from "@/state/team-people";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { MENU_GUTTER, MENU_META, MENU_NOTE, MENU_ROW, MENU_SHEET } from "../menu-recipe";
 import { nextMenuIndex } from "../SidebarPopoverMenu";
-import { sharedChatAudience } from "../TeamPrivateChatsLine";
+import { sharedChatAudience, sharedDepartmentName } from "../TeamPrivateChatsLine";
 
 /** What of the app's state says where a routine's form was opened. */
 export interface RoutinePlace {
@@ -41,7 +41,7 @@ export function RoutineAudience({ team, bot, value, madeIn }: { team?: { name: s
   if (!team || !bot) return null;
   const mine = onlyMine(bot, value, madeIn), Icon = mine ? Lock : Users;
   return <p role="note" data-routine-audience={mine ? "me" : "shared"} className="mt-2 flex items-center gap-1 text-[12px] leading-4 text-ink-secondary">
-    <Icon size={12} aria-hidden="true" className="shrink-0" /><span>{mine ? t("team.privateHeader") : sharedChatAudience(team.name, bot.onlyPeopleAdded)}</span>
+    <Icon size={12} aria-hidden="true" className="shrink-0" /><span>{mine ? t("team.privateHeader") : sharedChatAudience(team.name, bot.onlyPeopleAdded, undefined, sharedDepartmentName(bot), bot.departmentPlusPeople)}</span>
   </p>;
 }
 
@@ -62,7 +62,7 @@ interface ThreadRow { threadId: string; title: string; folder: string }
 /** The bot's visible conversations a routine may report into, each with the folder that tells duplicates apart. */
 function threadRows(bot?: Bot): ThreadRow[] {
   const projects = bot?.projects ?? [];
-  return (bot?.tasks ?? []).filter((task) => !task.routineRunId).map((task) => ({
+  return (bot?.tasks ?? []).filter(availableThread).map((task) => ({
     threadId: task.threadId,
     title: task.title,
     folder: projects.find((project) => project.id === task.projectId)?.name ?? t("folder.none"),
@@ -74,19 +74,29 @@ function ownPrivateChat(bot: Bot | undefined, value: string | null | undefined):
 }
 
 /** The current destination in plain words. `missing`: a pinned thread that no longer exists, shown honestly. */
-function destinationText(bot: Bot | undefined, value: string | null | undefined, team: boolean): { text: string; missing?: boolean } {
+function destinationText(bot: Bot | undefined, value: string | null | undefined, team: boolean, automatic: string): { text: string; missing?: boolean } {
   if (team) return { text: value === RESULTS_JUST_ME || ownPrivateChat(bot, value) ? t("routines.results.justMe") : t("task.sharedChat") };
-  if (value == null) return { text: defaultResultsTitle(bot) };
+  if (value == null) return { text: automatic };
   if (value === RESULTS_NEW_THREAD) return { text: t("routines.results.newPending") };
-  const thread = threadRows(bot).find((row) => row.threadId === value);
+  const thread = bot?.tasks?.find((task) => task.threadId === value && availableThread(task));
   if (!thread) return { text: t("routines.results.missing"), missing: true };
-  return { text: bot?.projects?.length ? `${thread.title} · ${thread.folder}` : thread.title };
+  const folder = bot?.projects?.length ? bot.projects.find((project) => project.id === thread.projectId)?.name ?? t("folder.none") : undefined;
+  return { text: folder ? `${thread.title} · ${folder}` : thread.title };
+}
+
+function availableThread(task: NonNullable<Bot["tasks"]>[number]): boolean {
+  return !task.routineRunId && !task.archivedAt && !task.closedBy;
+}
+
+export function previousResultsThread(bot: Bot | undefined, id: string | undefined): string | undefined {
+  return id && bot?.tasks?.find((task) => task.threadId === id && availableThread(task))?.threadId;
 }
 
 /** A compact row naming where results go, with a Change button that opens the destination picker. */
-export function ResultsDestination({ bot, value, team, onChange }: {
+export function ResultsDestination({ bot, value, team, lastReportedThreadId, onChange }: {
   bot?: Bot;
   value: string | null | undefined;
+  lastReportedThreadId?: string;
   /** A Team Cloud, where the routine reports to the person alone or to the bot's shared chat; read from the app when unset. */
   team?: boolean;
   onChange: (threadId: string | null | undefined) => void;
@@ -97,7 +107,9 @@ export function ResultsDestination({ bot, value, team, onChange }: {
   const rootRef = useRef<HTMLDivElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
   usePopoverDismiss(open, rootRef, () => setOpen(false));
-  const current = destinationText(bot, value, onTeam);
+  const last = !onTeam && lastReportedThreadId && bot?.tasks?.find((task) => task.threadId === lastReportedThreadId && availableThread(task));
+  const automatic = last ? t("routines.results.previousNamed", { thread: last.title }) : t("routines.results.previous");
+  const current = destinationText(bot, value, onTeam, automatic);
   // Closing without a choice never calls onChange, so Escape and a second Change click leave the value untouched.
   const closePicker = () => {
     setOpen(false);
@@ -119,9 +131,9 @@ export function ResultsDestination({ bot, value, team, onChange }: {
       </div>
       {open && (onTeam
         ? <TeamDestinationPicker bot={bot} value={value} labelId={labelId} onPick={pick} onClose={closePicker} />
-        : <DestinationPicker bot={bot} value={value} labelId={labelId} onPick={pick} onClose={closePicker} />)}
+        : <DestinationPicker bot={bot} value={value} automatic={automatic} labelId={labelId} onPick={pick} onClose={closePicker} />)}
     </div>
-    <p className="text-[11px] leading-relaxed text-ink-secondary">{t(onTeam ? "routines.results.teamHelp" : webResults() ? "routines.results.futureHelp" : "routines.results.mainHelp")}</p>
+    <p className="text-[11px] leading-relaxed text-ink-secondary">{onTeam ? t("routines.results.teamHelp") : value == null ? t("routines.results.previousHelp") : t("routines.results.futureHelp")}</p>
   </div>;
 }
 
@@ -172,11 +184,12 @@ function Option({ picked, onClick, disabled, expanded, children, meta }: {
   </button>;
 }
 
-function DestinationPicker({ bot, value, labelId, onPick, onClose }: {
-  bot?: Bot; value: string | null | undefined; labelId: string; onPick: (threadId: string | null) => void; onClose: () => void;
+function DestinationPicker({ bot, value, automatic, labelId, onPick, onClose }: {
+  bot?: Bot; value: string | null | undefined; automatic: string; labelId: string; onPick: (threadId: string | null) => void; onClose: () => void;
 }) {
   const popRef = useRef<HTMLDivElement>(null);
-  const [browsing, setBrowsing] = useState(() => typeof value === "string" && value !== RESULTS_NEW_THREAD);
+  const mainId = bot?.mainThreadId;
+  const [browsing, setBrowsing] = useState(() => typeof value === "string" && value !== RESULTS_NEW_THREAD && value !== mainId);
   const [query, setQuery] = useState("");
   const onKeyDown = usePickerKeys(popRef, onClose);
   useFirstOptionFocus(popRef);
@@ -193,8 +206,9 @@ function DestinationPicker({ bot, value, labelId, onPick, onClose }: {
   };
   return <div ref={popRef} role="group" aria-labelledby={labelId} onKeyDown={onKeyDown} className={PICKER_SHEET}>
     {missing && <Option picked disabled>{t("routines.results.unavailable")}</Option>}
-    <Option picked={value == null} meta={defaultResultsTitle(bot)} onClick={() => onPick(null)}>{t("routines.results.useDefault")}</Option>
-    <Option picked={pinned !== null && !missing} expanded={browsing} onClick={() => setBrowsing((state) => !state)}>{t("routines.results.choose")}</Option>
+    <Option picked={value == null} onClick={() => onPick(null)}>{automatic}</Option>
+    {mainId && threads.some((row) => row.threadId === mainId) && <Option picked={value === mainId} meta={defaultResultsTitle(bot)} onClick={() => onPick(mainId)}>{t("routines.results.useDefault")}</Option>}
+    <Option picked={pinned !== null && pinned !== mainId && !missing} expanded={browsing} onClick={() => setBrowsing((state) => !state)}>{t("routines.results.choose")}</Option>
     {browsing && <>
       <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={searchKey} dir="auto"
         aria-label={t("routines.results.search")} placeholder={t("routines.results.search")}

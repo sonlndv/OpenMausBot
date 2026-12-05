@@ -52,7 +52,7 @@ try {
     localStorage.setItem('omb-email-gate', 'skipped');
     if (localStorage.getItem('omb-advanced-mode') === null) localStorage.setItem('omb-advanced-mode', '1');
     if (localStorage.getItem('omb-skin') === null) localStorage.setItem('omb-skin', 'midnight');
-    for (const key of ['omb-analytics-opt-out', 'omb-simple-mode-prompt', 'grok-move-2026-11', 'teams-2026-11b', 'modelgo-offer-2026-11', 'whats-new-2026-11b', 'whats-new-2026-11c', 'boat-credit-2026-11', 'github-star-dismissed']) localStorage.setItem(key, '1');
+    for (const key of ['omb-analytics-opt-out', 'omb-simple-mode-prompt', 'grok-move-2026-11', 'teams-2026-11b', 'modelgo-offer-2026-11', 'whats-new-2026-11b', 'whats-new-2026-11c', 'whats-new-2026-12', 'modelgo-offer-2026-12', 'cloud-offer-2026-12', 'boat-credit-2026-11', 'github-star-dismissed']) localStorage.setItem(key, '1');
   }` });
   await send('Page.navigate', { url });
   await until(q('textarea[aria-label^="Message"]'), 25000);
@@ -73,7 +73,7 @@ try {
     for (const thread of [first, second]) {
       const row = option(thread.threadId);
       await until(row, 5000);
-      assert.equal(await evaluate(`${row}.innerText.trim()`), thread.title, `Picker title for ${thread.threadId}`);
+      assert.equal(await evaluate(`${row}.querySelector('[dir="auto"]')?.innerText`), thread.title, `Picker title for ${thread.threadId}`);
       assert.equal(await evaluate(`${row}.ariaSelected`), String(selected.threadId === thread.threadId));
     }
     await tap(q('[role="dialog"] button[aria-label="Close"]'));

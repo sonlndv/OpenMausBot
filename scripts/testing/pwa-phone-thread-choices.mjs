@@ -97,7 +97,7 @@ async function scenario(mode, width, height) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.origin===${JSON.stringify(url)}) {
       localStorage.setItem('omb-advanced-mode', '${mode === 'Advanced' ? '1' : '0'}'); localStorage.setItem('omb-email-gate', 'skipped');
-      for (const k of ['omb-analytics-opt-out','omb-simple-mode-prompt','grok-move-2026-11','teams-2026-11b','modelgo-offer-2026-11','whats-new-2026-11b','whats-new-2026-11c','boat-credit-2026-11','github-star-dismissed']) localStorage.setItem(k,'1');
+      for (const k of ['omb-analytics-opt-out','omb-simple-mode-prompt','grok-move-2026-11','teams-2026-11b','modelgo-offer-2026-11','whats-new-2026-11b','whats-new-2026-11c','whats-new-2026-12','modelgo-offer-2026-12','cloud-offer-2026-12','boat-credit-2026-11','github-star-dismissed']) localStorage.setItem(k,'1');
     }` });
     await send('Page.navigate', { url });
     await until(q('textarea[aria-label^="Message"]'), 25000);
@@ -110,7 +110,9 @@ async function scenario(mode, width, height) {
       assert(await visibleSuffix(row(id), suffix), `Drawer hides ${suffix}`);
       const { role, name } = await ax(row(id));
       assert.equal(role, 'button'); assert(name.includes(prefix + suffix)); assert.equal(name.includes('Unread'), id === north);
-      await evaluate(`${row(id)}.parentElement.scrollIntoView({block:'nearest', behavior:'instant'})`);
+      // Advanced previews load on visibility and can add a line after the title first comes into view.
+      if (mode === 'Advanced' && id === north) await until(`${row(id)}.querySelector('[dir="auto"][title]')?.textContent`, 8000);
+      await evaluate(`${row(id)}.parentElement.scrollIntoView({block:'center', behavior:'instant'})`);
       const layout = await evaluate(`(() => {
         const button = ${row(id)}, group = button.parentElement;
         const rect = el => el.getBoundingClientRect();

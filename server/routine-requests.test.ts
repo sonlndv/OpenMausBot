@@ -15,7 +15,7 @@ import {
   type RoutineRequestStore,
   type RoutineToolDefinitionInput,
 } from "./routine-requests.ts";
-import { RoutineManager, type RoutineInput } from "./routines.ts";
+import { RoutineManager, type RoutineInput, type RoutineManagerOptions } from "./routines.ts";
 import { routineRequestCardDataSchema } from "./routine-request-schemas.ts";
 import type { JsonValue } from "./schema.ts";
 import "./server-line-packs.ts";
@@ -68,7 +68,7 @@ function harness(
     opensCard: boolean,
   ) => { ok: true } | { ok: false; status: number; error: string },
   autoApply?: DirectApplyCheck,
-  resultsThreads?: { isResultsThread?: (botId: string, threadId: string) => boolean; createResultsThread?: () => string | undefined },
+  resultsThreads?: Pick<RoutineManagerOptions, "isResultsThread" | "createResultsThread" | "resolveResultsThread">,
 ) {
   const clock = { now: start };
   const dir = mkdtempSync(join(tmpdir(), "omb-routine-request-"));
@@ -2201,6 +2201,14 @@ describe("where an automation posts its results", () => {
     expect(byPrompt("Summarize the overnight support queue.")?.resultsThreadId).toBeUndefined();
     expect(byPrompt("Pinned here.")?.resultsThreadId).toBe("ask-thread");
     expect(byPrompt("A thread of its own.")?.resultsThreadId).toBe("results-9");
+  });
+
+  it("keeps an explicit default_chat on the scoped default rather than following its last report", async () => {
+    const { service, routines } = harness(undefined, undefined, undefined, rule, {
+      resolveResultsThread: () => ({ threadId: "bot-main", main: true }),
+    });
+    await submit(service, createProposal({ results: "default_chat" }));
+    expect(routines.listRoutines()[0]?.resultsThreadId).toBe("bot-main");
   });
 
   it("changes only the destination on an update, and undo moves it back", async () => {

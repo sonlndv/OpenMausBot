@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { emptyPane, paneIds, placePane, MAIN_PANE, replacePane, type PaneEdge, type PaneLayout } from "@/state/pane-layout";
 import { useStore } from "@/state/store";
-import { PanelChat } from "./ForkPanel";
+import { PanelChat } from "./lazy-views";
 
 import { narrowPanel, workspaceLayout } from "@/state/fork-panel";
 import { focusChatPane, TiledPaneTitle, WorkspaceChatContext } from "@/state/workspace-chat-context";

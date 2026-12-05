@@ -14,6 +14,9 @@ const fixture = await launchVerificationServer({ FAKE_STREAM_SCRIPT: script, FAK
 let page: HeadlessPage | undefined;
 try {
   const { url, dataDir } = fixture.info;
+  // Chromium resolves *.localhost to loopback. Unlike the bare IP, this origin
+  // takes the paired-browser transport without any renderer or server override.
+  const browserUrl = `http://socket-fixture.localhost:${new URL(url).port}`;
   const api = fixtureApi(url);
   await api("PATCH", "/api/config", { language: "en" });
   const { bots } = await api("GET", "/api/bots");
@@ -24,7 +27,7 @@ try {
   page = await openHeadlessChrome(join(dataDir, "chrome"));
   await page.send("Page.enable");
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
-    for (const key of ['omb-simple-mode-prompt','grok-move-2026-11','teams-2026-11b','whats-new-2026-11b','boat-credit-2026-11','omb-analytics-opt-out']) localStorage.setItem(key,'1');
+    for (const key of ['omb-simple-mode-prompt','grok-move-2026-11','teams-2026-11b','whats-new-2026-11b','whats-new-2026-12','modelgo-offer-2026-12','boat-credit-2026-11','omb-analytics-opt-out']) localStorage.setItem(key,'1');
     localStorage.setItem('omb-email-gate','skipped'); localStorage.setItem('omb-advanced-mode','true');
     window.feedSockets=[]; window.feedEvents=[]; window.feedSse=[];
     const NativeSocket=WebSocket; window.WebSocket=class extends NativeSocket { constructor(url,...rest) {
@@ -33,10 +36,10 @@ try {
     }};
     const NativeSse=EventSource; window.EventSource=class extends NativeSse { constructor(url,...rest) { super(url,...rest); if(String(url).includes('/api/events')) feedSse.push(this); }};
   ` });
-  await page.send("Page.navigate", { url: `${url}/pair` });
+  await page.send("Page.navigate", { url: `${browserUrl}/pair` });
   await page.until("document.body.textContent.includes('Connect')");
   assert.equal(await page.evaluate(`fetch('/api/auth/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:${JSON.stringify(pairing.code)},cookie:true})}).then(r=>r.ok)`), true);
-  await page.send("Page.navigate", { url: `${url}/` });
+  await page.send("Page.navigate", { url: `${browserUrl}/` });
   await page.until("feedEvents.some(e=>e.frame.kind==='hello')");
   async function selectBot() {
     await page!.until(`document.querySelector('[data-sidebar-bot-row="${bot.id}"]')`);
@@ -84,7 +87,7 @@ try {
   console.log("PASS: built browser delivered WebSocket reply, replayed after mid-reply disconnect, and delivered SSE fallback; stored replies match the UI and each user message was sent once.");
   if (process.argv.includes("--serve")) {
     const userPairing = await api("POST", "/api/auth/pairing", { scopes: ["client"] });
-    console.log(JSON.stringify({ url: `${url}/pair#code=${encodeURIComponent(userPairing.code)}`, dataDir, logPath: fixture.info.logPath }));
+    console.log(JSON.stringify({ url: `${browserUrl}/pair#code=${encodeURIComponent(userPairing.code)}`, dataDir, logPath: fixture.info.logPath }));
     await parkUntilSignal();
   }
 } finally {

@@ -14,7 +14,7 @@ async function availablePort() {
   return port;
 }
 
-export async function startProfileServer({ dir, resourcesPath, userData, env, fork, prepare, onStarted, onExit, signal, log }) {
+export async function startProfileServer({ dir, resourcesPath, userData, env, fork, prepare, receiveBoatSignIn, onStarted, onExit, signal, log }) {
   const lease = acquireDataDirLease(dir);
   let reservation;
   let child;
@@ -48,6 +48,9 @@ export async function startProfileServer({ dir, resourcesPath, userData, env, fo
     delete childEnv.OMB_WEBHOOK_PUBLIC_URL;
     if (compileCacheDir) childEnv.OMB_SERVER_COMPILE_CACHE = compileCacheDir;
     child = fork(entry, [], { env: childEnv, stdio: "pipe" });
+    child.on("message", message => {
+      if (!exited && !signal.aborted) receiveBoatSignIn(child, message);
+    });
     child.stdout?.on("data", chunk => log(String(chunk).trimEnd()));
     child.stderr?.on("data", chunk => log(String(chunk).trimEnd()));
     stopped = new Promise(resolve => child.once("exit", () => {

@@ -26,16 +26,25 @@ const bot: Bot = {
   tasks: [...loose, ...filed],
 };
 const withArchive = { ...bot, tasks: bot.tasks!.map((task) => task.threadId === "loose-0" ? { ...task, archivedAt: 200 } : task) };
+const crowded: Bot = {
+  ...bot,
+  threadId: "loose-12",
+  tasks: [
+    ...Array.from({ length: 13 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index, unread: true, pinned: index < 2 })),
+    ...filed.map((task) => task.threadId === "filed-plain" ? { ...task, archivedAt: 1 } : task),
+  ],
+};
 
 let host: HTMLElement;
 let root: Root;
-const mount = async (owner = bot) => {
+const render = async (candidate: Bot = bot, query = "") => act(async () => {
+  root.render(createElement(BotThreadList, { ...botRowProps(initialState, vi.fn(), candidate, { density: "comfortable", query, onMenu: vi.fn() }), selected: true }));
+});
+const mount = async (candidate: Bot = bot, query = "") => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => {
-    root.render(createElement(BotThreadList, { ...botRowProps(initialState, vi.fn(), owner, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true }));
-  });
+  await render(candidate, query);
 };
 const unmount = async () => {
   await act(async () => { root.unmount(); });
@@ -86,6 +95,54 @@ describe("a bot's Show all threads with archived history", () => {
     await mount(withArchive);
     expect(host.textContent).not.toContain("Loose chat 0");
     expect(button("Show all 11 threads")).toBeTruthy();
+    await unmount();
+  });
+});
+
+describe("a bot's ungrouped threads", () => {
+  const looseRows = () => [...host.querySelectorAll('[data-sidebar-thread-row^="loose-"]')];
+
+  it("keeps every loose thread in a five-row scroll area, without hiding any behind Show all", async () => {
+    const ordinary: Bot = {
+      ...bot,
+      threadId: "loose-14",
+      tasks: Array.from({ length: 15 }, (_, index) => ({ threadId: `loose-${index}`, title: `Loose chat ${index}`, createdAt: 100 + index })),
+    };
+    const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const rows = this.closest("[data-sidebar-thread-viewport]")?.querySelectorAll("[data-thread-list-item]");
+      const index = rows ? Array.from(rows).indexOf(this) : -1;
+      return new DOMRect(0, Math.max(0, index) * 28, 180, index < 0 ? 0 : 26);
+    });
+    try {
+      await mount(ordinary);
+      const viewport = host.querySelector<HTMLElement>("[data-sidebar-thread-viewport]")!;
+      expect(viewport.style.maxHeight).toBe(`${4 * 28 + 26}px`);
+      expect(viewport.querySelectorAll("[data-sidebar-thread-row]")).toHaveLength(15);
+      expect(button("Show all 15 threads")).toBeUndefined();
+    } finally {
+      boxes.mockRestore();
+      await unmount();
+    }
+  });
+
+  it("keeps archived history available separately, in place for Show all, search and bulk selection", async () => {
+    await mount(crowded);
+    expect(looseRows()).toHaveLength(13);
+    expect(host.textContent).toContain("Filed pinned");
+    expect(host.textContent).not.toContain("Filed plain");
+    await click("Expand Archived threads");
+    expect(host.querySelector("[data-sidebar-archived-threads]")?.textContent).toContain("Filed plain");
+    await click("Show all 15 threads");
+    expect(host.querySelector("[data-sidebar-project]")?.textContent).toContain("Filed plain");
+    expect(host.querySelectorAll("[data-sidebar-thread-row]")).toHaveLength(15);
+    await click("Show fewer threads");
+    await render(crowded, "Filed plain");
+    expect(host.querySelector("[data-sidebar-project]")?.textContent).toContain("Filed plain");
+    expect(looseRows()).toHaveLength(0);
+    await render(crowded);
+    await click("Select threads");
+    expect(host.querySelectorAll("[data-sidebar-thread-row]")).toHaveLength(15);
+    await click("Done");
     await unmount();
   });
 });

@@ -34,7 +34,7 @@ const render = (bot: Bot, others: Bot[] = []) => {
   act(() => root!.render(createElement(Header, { bot })));
 };
 const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T & HTMLElement>(selector);
-const chips = () => [...document.querySelectorAll<HTMLElement>("[role=option]")];
+const chips = () => [...document.querySelectorAll<HTMLButtonElement>("[role=option]")];
 const sent = () => dispatch.mock.calls.map(([action]) => action as Action);
 const trigger = () => q<HTMLButtonElement>("[data-chathead-threads]")!;
 const open = () => act(() => trigger().click());
@@ -66,18 +66,51 @@ describe("the pill's thread switcher", () => {
     render(pepper(THREADS, "launch"), [other]);
     open();
     expect(q("[role=listbox]")?.getAttribute("aria-orientation")).toBe("vertical");
-    expect(chips().map((chip) => chip.textContent)).toEqual(["Launch plan", "Weekly sales", "Berlin trip"]);
+    expect(chips().map((chip) => chip.title)).toEqual(["Launch plan", "Weekly sales", "Berlin trip"]);
     expect(chips()[0].getAttribute("aria-selected")).toBe("true");
     expect(chips()[1].querySelector('[aria-label="Working"]')).not.toBeNull();
     expect(chips()[0].querySelector('[aria-label="Pinned"]')).not.toBeNull();
+    expect(chips()[2].querySelector("time")?.dateTime).toBe(new Date(3).toISOString());
   });
 
-  it("switches to a picked thread and folds back", () => {
+  it("names folders beside their threads without changing pinned and recent order", () => {
+    const bot = pepper([
+      task("sales", "Weekly sales", 5, { projectId: "work" }),
+      task("launch", "Launch plan", 1, { pinned: true, projectId: "work" }),
+      task("trip", "Berlin trip", 3, { projectId: "travel" }),
+      task("loose", "Shopping", 2, { projectId: "deleted" }),
+    ], "trip");
+    bot.projects = [{ id: "travel", name: "Travel" }, { id: "work", name: "Work" }];
+    render(bot);
+    act(() => trigger().click());
+    expect(chips().map(chip => chip.title)).toEqual(["Launch plan", "Weekly sales", "Berlin trip", "Shopping"]);
+    expect(chips()[0].textContent).toContain("Work");
+    expect(chips()[1].textContent).toContain("Work");
+    expect(chips()[2].textContent).toContain("Travel");
+    expect(chips()[3].textContent).not.toMatch(/Work|Travel|No folder/);
+    act(() => chips()[3].click());
+    expect(sent()).toEqual([{ type: "switchTask", botId: "pepper", threadId: "loose" }]);
+  });
+
+  it("keeps the plain list, with no heading, when no thread here is in a folder", () => {
+    const bot = pepper(THREADS, "launch");
+    bot.projects = [{ id: "travel", name: "Travel" }];
+    render(bot);
+    act(() => trigger().click());
+    expect(chips().map(chip => chip.title)).toEqual(["Launch plan", "Weekly sales", "Berlin trip"]);
+    expect(q("[role=listbox]")?.textContent).not.toMatch(/Travel|No folder/);
+  });
+
+  it("switches to a picked thread and closes; the open one only closes", () => {
     render(pepper(THREADS, "launch"));
-    act(() => q("[data-chathead-threads]")!.click());
+    act(() => trigger().click());
     act(() => chips()[2].click());
     expect(sent()).toEqual([{ type: "switchTask", botId: "pepper", threadId: "trip" }]);
-    expect(q("[role=listbox]")).toBeNull();
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    act(() => trigger().click());
+    act(() => chips()[0].click());
+    expect(sent()).toHaveLength(1);
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
   });
 
   it("moves focus down and up without switching, traps Tab, and returns focus on Escape", () => {
@@ -132,6 +165,7 @@ describe("the pill's thread switcher", () => {
     render(bot);
     open();
     expect(q("[data-thread-chip-new]")).toBeNull();
+    expect(q("[data-thread-chip-archive]")).toBeNull();
     act(() => q('[data-thread-chip="trip"]')!.click());
     expect(sent()).toEqual([{ type: "switchTask", botId: "pepper", threadId: "trip" }]);
   });
@@ -140,15 +174,15 @@ describe("the pill's thread switcher", () => {
     const lead = { botId: "lead", name: "Lead", at: 1 };
     render(pepper([task("sales", "Weekly sales", 5), task("brief", "Launch brief", 3, { openedBy: lead })], "sales"));
     open();
-    expect(chips().map((chip) => chip.textContent)).toEqual(["Weekly sales", "Launch brief"]);
+    expect(chips().map(chip => chip.title)).toEqual(["Weekly sales", "Launch brief"]);
   });
 
   it("Ctrl+Tab outside the dialog walks the threads in the listed order, wrapping", () => {
     const helper = task("brief", "Launch brief", 4, { openedBy: { botId: "lead", name: "Lead", at: 1 } });
     const threads = [...THREADS, helper];
     render(pepper(threads, "launch"));
-    act(() => q("[data-chathead-threads]")!.click());
-    const order = chips().map((chip) => chip.dataset.threadChip!);
+    act(() => trigger().click());
+    const order = chips().map(chip => chip.dataset.threadChip!);
     expect(order).toEqual(["launch", "sales", "brief", "trip"]);
     act(() => q('[role=dialog] [aria-label="Close"]')!.click());
     const visited: string[] = [];
@@ -163,10 +197,44 @@ describe("the pill's thread switcher", () => {
     expect(visited).toEqual([...order.slice(1), order[0]]);
   });
 
+  it("archives the open thread, selects its neighbor, and restores it with Undo after the list shrinks", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1234);
+    render(pepper([THREADS[0], THREADS[2]], "trip"));
+    act(() => trigger().click());
+    act(() => q("[data-thread-chip-archive]")!.click());
+    expect(sent()).toEqual([
+      { type: "switchTask", botId: "pepper", threadId: "sales" },
+      { type: "updateTask", botId: "pepper", threadId: "trip", patch: { archivedAt: 1234 } },
+    ]);
+    render(pepper([THREADS[0]!, task("trip", "Berlin trip", 3, { archivedAt: 1234 })], "sales"));
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(document.body.textContent).toContain("Thread hidden");
+    dispatch.mockClear();
+    act(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Undo")!.click());
+    expect(sent()).toEqual([
+      { type: "updateTask", botId: "pepper", threadId: "trip", patch: { archivedAt: null } },
+      { type: "switchTask", botId: "pepper", threadId: "trip" },
+    ]);
+    vi.restoreAllMocks();
+  });
+
+  it("offers no Archive on the main thread, a thread at work, or to a view-only person", () => {
+    for (const [bot, why] of [
+      [pepper(THREADS, "sales"), "the main thread"],
+      [pepper([THREADS[0]!, THREADS[1]!, task("trip", "Berlin trip", 3, { busy: true })], "trip"), "a thread at work"],
+      [{ ...pepper(THREADS, "trip"), yourAccess: "view" } as Bot, "view only"],
+    ] as const) {
+      render(bot);
+      act(() => trigger().click());
+      expect(q("[data-thread-chip-archive]"), why).toBeNull();
+      act(() => root?.unmount()); root = null; document.body.innerHTML = "";
+    }
+  });
+
   it("keeps Threads and New thread available with just one thread", () => {
     render(pepper([task("sales", "Weekly sales", 5)], "sales"));
     open();
-    expect(chips().map(chip => chip.textContent)).toEqual(["Weekly sales"]);
+    expect(chips().map(chip => chip.title)).toEqual(["Weekly sales"]);
     expect(chips()[0].getAttribute("aria-selected")).toBe("true");
     expect(q("[data-thread-chip-new]")!.textContent).toBe("New thread");
   });
@@ -174,7 +242,7 @@ describe("the pill's thread switcher", () => {
   it("includes the open thread before its task row arrives", () => {
     render(pepper([], "sales"));
     open();
-    expect(chips().map(chip => chip.textContent)).toEqual(["Untitled chat"]);
+    expect(chips().map(chip => chip.title)).toEqual(["Untitled chat"]);
     expect(document.activeElement).toBe(chips()[0]);
     expect(chips()[0].dataset.threadChip).toBe("sales");
   });

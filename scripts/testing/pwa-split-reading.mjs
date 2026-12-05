@@ -52,7 +52,7 @@ async function start(label) {
   await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await p.send('Emulation.setDeviceMetricsOverride', { width: 820, height: 1180, deviceScaleFactor: 1, mobile: true });
   const prefs = { 'omb-advanced-mode': '0', 'omb-skin': 'daylight', 'omb-email-gate': 'skipped', 'omb-analytics-opt-out': '1' };
-  for (const key of ['grok-move-2026-11', 'teams-2026-11b', 'modelgo-offer-2026-11', 'whats-new-2026-11b', 'whats-new-2026-11c', 'omb-simple-mode-prompt', 'boat-credit-2026-11', 'github-star-dismissed']) prefs[key] = '1';
+  for (const key of ['grok-move-2026-11', 'teams-2026-11b', 'modelgo-offer-2026-11', 'whats-new-2026-11b', 'whats-new-2026-11c', 'whats-new-2026-12', 'modelgo-offer-2026-12', 'cloud-offer-2026-12', 'omb-simple-mode-prompt', 'boat-credit-2026-11', 'github-star-dismissed']) prefs[key] = '1';
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ${JSON.stringify(url)}) for (const [k,v] of Object.entries(${JSON.stringify(prefs)})) localStorage.setItem(k,v)` });
   await p.send('Page.navigate', { url });
   await p.until('document.querySelector("textarea")', 20000);
