@@ -3,6 +3,8 @@ import { Code2, Download, Eye, LoaderCircle, RotateCcw } from "lucide-react";
 import { requestMessageFile, useLocalFileSave, type MessageAttachmentContext } from "./AttachmentPreview";
 import { OutsideWorkspacePreview, canOpenOutsideWorkspace, refusedAsOutsideWorkspace } from "./OutsideWorkspacePreview";
 import { ChatMarkdown } from "./ChatMarkdown";
+import CodeViewer from "./file-viewers/CodeViewer";
+import { CommentableFile } from "./FileComments";
 import { previewHeight } from "./HtmlFilePreview";
 import { readTableResponse } from "./TableFilePreview";
 import { cn } from "@/lib/cn";
@@ -18,8 +20,8 @@ const AUTO_RENDER_MAX_CHARS = 2 * 1024 * 1024;
 /** A Markdown file in a message, drawn the way the chat draws a reply. Security: no message context is passed on, so
  * paths written in the file stay plain text instead of becoming links that fetch other files. plain: a plain text
  * file, always shown as its raw text. */
-export default function MarkdownFileContent({ path, shownPath = path, name, message, fill = false, plain = false }: {
-  path: string; shownPath?: string; name: string; fill?: boolean; plain?: boolean;
+export default function MarkdownFileContent({ path, shownPath = path, name, message, fill = false, plain = false, code = false }: {
+  path: string; shownPath?: string; name: string; fill?: boolean; plain?: boolean; code?: boolean;
 } & ({ message: MessageAttachmentContext; draft?: never } | { draft: true; message?: never })) {
   const fileKey = `${message?.threadId}:${message?.messageId}:${path}`;
   const [attempt, setAttempt] = useState(0);
@@ -70,6 +72,7 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
   if (error === "outside") return <OutsideWorkspacePreview filePath={shownPath} onOpenOutside={canOpenOutside ? () => setAllowOutsideFor(fileKey) : undefined} />;
   if (error) return <div className="p-8 text-center text-sm"><p role="alert" className="text-ink-secondary">{typeof error === "object" ? t("markdown.refused", { reason: error.reason }) : t(error === "size" ? "attach.fileTooLarge" : error === "encoding" ? "markdown.notText" : "markdown.loadFailed")}</p>{recovery}</div>;
   if (source === null) return <div className="p-12 text-center text-sm text-ink-secondary"><span role="status" className="inline-flex items-center gap-2"><LoaderCircle size={16} className="animate-spin" />{t("markdown.loading")}</span>{recovery}</div>;
+  const content = code ? <CodeViewer source={source} name={name} fill={fill} /> : <MarkdownFileView source={source} showSource={showSource} fill={fill} />;
   return <div className={cn("flex flex-col gap-2", fill && "min-h-0 flex-1")}>
     <div className="flex items-center justify-end gap-1">
       {!plain && <button type="button" className="table-action" aria-pressed={showSource} aria-label={t(showSource ? "markdown.rendered" : "html.source")} title={t(showSource ? "markdown.rendered" : "html.source")} disabled={source.length > AUTO_RENDER_MAX_CHARS} onClick={() => setShowSource(!showSource)}>{showSource ? <Eye size={14} /> : <Code2 size={14} />}</button>}
@@ -77,13 +80,13 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
       {message && <button type="button" className="table-action" aria-label={t("attach.saveAria", { name })} title={t("attach.saveAria", { name })} disabled={save.state === "saving"} onClick={() => void save.save(allowOutside ? { allowOutsideWorkspace: true } : undefined)}><Download size={14} /></button>}
     </div>
     {save.state === "failed" && <p role="alert" className="text-end text-[12px] text-danger">{save.reason}</p>}
-    <MarkdownFileView source={source} showSource={showSource} fill={fill} />
+    {message && fill ? <CommentableFile enabled message={message} copy={path} shownPath={shownPath} text={source}>{content}</CommentableFile> : content}
   </div>;
 }
 
 /** The file itself: drawn as Markdown, or its raw text. */
 export function MarkdownFileView({ source, showSource, fill }: { source: string; showSource: boolean; fill?: boolean }) {
   return showSource
-    ? <pre className={cn(previewHeight(fill), "overflow-auto rounded-lg border border-hairline/40 bg-inset p-3 text-[12px] leading-5 whitespace-pre-wrap break-words text-ink")}>{source}</pre>
-    : <div data-markdown-file className={cn(previewHeight(fill), "overflow-auto rounded-lg border border-hairline/40 bg-panel px-5 py-4 text-[14px] leading-6 text-ink")}><ChatMarkdown text={source} /></div>;
+    ? <pre data-commentable="lines" className={cn(previewHeight(fill), "overflow-auto rounded-lg border border-hairline/40 bg-inset p-3 text-[12px] leading-5 whitespace-pre-wrap break-words text-ink")}>{source}</pre>
+    : <div data-markdown-file data-commentable="lines" className={cn(previewHeight(fill), "overflow-auto rounded-lg border border-hairline/40 bg-panel px-5 py-4 text-[14px] leading-6 text-ink")}><ChatMarkdown text={source} /></div>;
 }

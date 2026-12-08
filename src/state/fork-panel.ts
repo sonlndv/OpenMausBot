@@ -1,6 +1,6 @@
 import { emptyPane, paneIds, placePane, presetLayout, type PaneEdge, type PanePreset, MAIN_PANE, replacePane, resizePane, type PaneLayout, type SplitDirection } from "./pane-layout";
 import { api } from "./api";
-import { loadFullThread } from "./message-history";
+import { threadPagesNewestFirst, type ThreadPagesLoaded } from "./message-history";
 import { optimisticMessageId, optimisticUserMessage } from "./optimistic-send";
 import { visibleMessages } from "./snapshot-navigation";
 import type { Action, AppState, BotAnnouncement, Group, Message } from "./store";
@@ -15,6 +15,10 @@ export interface ForkPanelState {
   loading: boolean;
   loadId: string;
   loadFailed: boolean;
+  /** Shown, while older pages of its history are still on their way. */
+  olderPending?: boolean;
+  /** Live patches to rows not shown yet, by row id: each goes in with the page that brings its row. */
+  heldPatches?: Record<string, Message>;
   focusComposer?: boolean;
 }
 
@@ -67,7 +71,7 @@ export type ForkPanelAction =
   | { type: "closeWorkspacePanes" }
   | { type: "forkMessage"; kind: "bot" | "group"; ownerId: string; threadId: string; messageId?: string; branchLeafId?: string; onSuccess?: () => void; onError?: (message: string) => void }
   | { type: "openForkPanel"; kind: "bot" | "group"; ownerId: string; threadId: string; loadId?: string; focusComposer?: boolean; split?: SplitDirection | "replace"; target?: string; edge?: PaneEdge | "fill" }
-  | { type: "forkPanelLoaded"; threadId: string; loadId: string; messages: Message[]; activeLeafId: string | null }
+  | { type: "forkPanelLoaded"; threadId: string; loadId: string; messages: Message[]; activeLeafId: string | null; olderPending?: boolean }
   | { type: "forkPanelLoadFailed"; threadId: string; loadId: string }
   | { type: "forkPanelMessage"; threadId: string; message: Message; patch?: true }
   | { type: "forkPanelActive"; threadId: string; activeLeafId: string }
@@ -161,18 +165,24 @@ export function reduceForkPanel(state: AppState, action: ForkPanelAction): AppSt
       if (panel?.threadId !== action.threadId || panel.loadId !== action.loadId) return state;
       const live = new Map(panel.messages.map((message) => [message.id, message]));
       const loaded = new Set(action.messages.map((message) => message.id));
-      const messages = [...action.messages.map((message) => live.get(message.id) ?? message),
+      const held = panel.heldPatches;
+      const messages = [...action.messages.map((message) => live.get(message.id) ?? held?.[message.id] ?? message),
         ...panel.messages.filter((message) => !loaded.has(message.id))];
       const focus = state.focusMessage;
       const activeLeafId = panel.activeLeafId ?? action.activeLeafId;
       const jump = panel.kind === "bot" && focus?.threadId === panel.threadId && !focus.consumed ? focus.messageId : null;
-      const offBranch = jump && loaded.has(jump) && !visibleMessages({ messages, activeLeafId }).some(message => message.id === jump);
+      // An older selected leaf may not have arrived yet: visibleMessages would treat the partial page as one flat branch.
+      const offBranch = jump && loaded.has(jump) && ((activeLeafId && !loaded.has(activeLeafId) && !live.has(activeLeafId)) ||
+        !visibleMessages({ messages, activeLeafId }).some(message => message.id === jump));
+      const heldPatches = held && action.olderPending
+        ? Object.fromEntries(Object.entries(held).filter(([id]) => !loaded.has(id))) : undefined;
       return updatePanel(state, { ...panel, messages, activeLeafId: offBranch ? branchLeafFrom(messages, jump) : activeLeafId,
-        loading: false, loadFailed: false });
+        loading: false, loadFailed: false, olderPending: action.olderPending, heldPatches });
     }
     case "forkPanelLoadFailed": {
       const panel = threadPanel(state, action.threadId);
-      return panel && panel.loadId === action.loadId ? updatePanel(state, { ...panel, loading: false, loadFailed: true }) : state;
+      return panel && panel.loadId === action.loadId
+        ? updatePanel(state, { ...panel, loading: false, loadFailed: true, olderPending: false, heldPatches: undefined }) : state;
     }
     case "forkPanelMessage": {
       const panel = threadPanel(state, action.threadId);
@@ -180,9 +190,14 @@ export function reduceForkPanel(state: AppState, action: ForkPanelAction): AppSt
       const optimisticId = action.message.sendId ? optimisticMessageId(action.message.sendId) : null;
       const replacedOptimistic = optimisticId && panel.messages.some((message) => message.id === optimisticId);
       const existing = panel.messages.some((message) => message.id === action.message.id);
+      if (action.patch && !existing && !replacedOptimistic) {
+        // A patch to a row not shown yet waits outside the shown rows, for the page that brings the row in.
+        if (!panel.loading && !panel.olderPending) return state;
+        return updatePanel(state, { ...panel, heldPatches: { ...panel.heldPatches, [action.message.id]: action.message } });
+      }
       const messages = existing || replacedOptimistic
         ? panel.messages.map((message) => message.id === action.message.id || message.id === optimisticId ? action.message : message)
-        : action.patch && !panel.loading ? panel.messages : [...panel.messages, action.message];
+        : [...panel.messages, action.message];
       const activeLeafId = replacedOptimistic && panel.activeLeafId === optimisticId ? action.message.id
         : !action.patch && !panel.loading && !existing && (action.message.parentId ?? null) === panel.activeLeafId
           ? action.message.id : panel.activeLeafId;
@@ -223,7 +238,7 @@ export function removeForkOptimistic(state: AppState, action: Extract<Action, { 
 
 type ForkEffect = Extract<Action, { type: "forkMessage" | "openForkPanel" }>;
 export function runForkEffect(action: ForkEffect, dispatch: (action: Action) => void,
-  rawDispatch: (action: Action) => void, showError: (error: unknown) => void): void {
+  rawDispatch: (action: Action) => void, showError: (error: unknown) => void, getState: () => AppState): void {
   if (action.type === "forkMessage") {
     const owner = action.kind === "bot" ? "bots" : "groups";
     const latest = action.messageId === undefined;
@@ -246,10 +261,36 @@ export function runForkEffect(action: ForkEffect, dispatch: (action: Action) => 
   const owner = action.kind === "bot" ? "bots" : "groups";
   void api(`/api/${owner}/${action.ownerId}/read`, { method: "POST", body: JSON.stringify({ threadId: action.threadId, reason: "open" }) }).catch(() => {});
   const loadId = action.loadId ?? "";
-  void loadFullThread(action.threadId).then(({ messages, activeLeafId }) => {
-    rawDispatch({ type: "forkPanelLoaded", threadId: action.threadId, loadId, messages, activeLeafId });
-  }).catch((error) => {
-    rawDispatch({ type: "forkPanelLoadFailed", threadId: action.threadId, loadId });
+  void loadForkPanel(action.threadId, loadId, rawDispatch, showError, () => threadPanel(getState(), action.threadId)?.loadId === loadId);
+}
+
+export const FORK_PANEL_PAGES_PER_UPDATE = 25;
+const standaloneLoads = new Map<string, string>();
+
+export async function loadForkPanel(threadId: string, loadId: string, rawDispatch: (action: Action) => void,
+  showError: (error: unknown) => void, isCurrent?: () => boolean): Promise<void> {
+  // The store identifies the live request even if its pane was moved, replaced, or closed.
+  // A standalone caller can also load several threads; only reopening the same one supersedes its request.
+  if (!isCurrent) standaloneLoads.set(threadId, loadId);
+  const current = isCurrent ?? (() => standaloneLoads.get(threadId) === loadId);
+  let pages = 0;
+  let latest: ThreadPagesLoaded | null = null;
+  const show = ({ messages, activeLeafId }: ThreadPagesLoaded, olderPending: boolean) =>
+    rawDispatch({ type: "forkPanelLoaded", threadId, loadId, messages, activeLeafId, olderPending });
+  try {
+    for await (const loaded of threadPagesNewestFirst(threadId)) {
+      if (!current()) return;
+      pages += 1;
+      latest = loaded;
+      if (pages === 1 || !loaded.hasMore || pages % FORK_PANEL_PAGES_PER_UPDATE === 0) show(loaded, loaded.hasMore);
+    }
+  } catch (error) {
+    if (!current()) return;
+    // What did load is shown, and no older page is coming any more.
+    if (latest) show(latest, false);
+    else rawDispatch({ type: "forkPanelLoadFailed", threadId, loadId });
     showError(error);
-  });
+  } finally {
+    if (!isCurrent && current()) standaloneLoads.delete(threadId);
+  }
 }

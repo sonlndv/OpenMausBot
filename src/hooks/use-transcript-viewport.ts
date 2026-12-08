@@ -375,7 +375,11 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     if (drawFromRef.current) setFirstFrame(null);
     setTranscriptWindow({ key: transcriptKey, first: messages[0]?.id, ...keepSelection(range) });
   }, [threadId, messages, followEvent, focusMessage, transcriptKey]);
-  useFocusMessage(threadId, messages.length > 0, scrollRef);
+  // A jump into older history can outlast the DOM retry window. Start it when the row's batch is drawn,
+  // and leave it running after consumption so the highlight lasts its normal duration.
+  const focusReady = messages.length > 0 && (!focusMessage || focusMessage.consumed || focusMessage.threadId !== threadId ||
+    windowedMessages.some(row => row.id === focusMessage.messageId));
+  useFocusMessage(threadId, focusReady, scrollRef);
 
   // Before paint, so a conversation opens at its end with no frame elsewhere. `follow` is omitted on purpose: re-arming
   // only arms future content and never scrolls.

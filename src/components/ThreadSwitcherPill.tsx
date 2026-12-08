@@ -8,6 +8,7 @@ import { useSharedClock } from "@/lib/shared-clock";
 import { localizedTaskTitle } from "@/lib/task-title";
 import type { Bot } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
+import { readAheadIntent } from "@/state/use-thread-prefetch";
 import { ELEVATED_FLOAT, ELEVATED_HOVER } from "./elevated";
 import { Layer } from "./Layer";
 import { ThreadUnreadDot } from "./SidebarRowMarkers";
@@ -96,8 +97,10 @@ function ThreadDropdown({ anchor, bot, tabs, active, id, onSelect, onArchive, on
           const task = tasks.get(tab.threadId);
           const folder = task?.projectId ? folders.get(task.projectId) : undefined;
           const at = task ? threadRecency(task) : 0;
+          const intent = readAheadIntent(bot.id, tab.threadId);
           return <button key={tab.threadId} type="button" role="option" aria-selected={selected} data-thread-chip={tab.threadId} title={tabTitle(tab)}
-            ref={focusable ? firstFocus : undefined} tabIndex={focusable ? 0 : -1} onFocus={() => setFocusId(tab.threadId)}
+            ref={focusable ? firstFocus : undefined} tabIndex={focusable ? 0 : -1}
+            {...intent} onFocus={event => { setFocusId(tab.threadId); intent.onFocus(event); }}
             onClick={() => {
               if (!selected) onSelect(tab.threadId);
               onClose();

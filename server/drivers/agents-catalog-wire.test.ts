@@ -101,17 +101,17 @@ const FULL = "skills+shared+voice+x+team+images+hosting+video";
 /** Bytes when the budget was last set; a profile may move at most 2% either way (lower it to lock in a win). */
 const BUDGET_BASELINE: Record<string, number> = {
   "default": 64592,
-  "voice": 66995,
+  "voice": 65579,
   "shared": 66857,
-  "shared+voice": 69260,
+  "shared+voice": 67844,
   "skills": 68107,
   "skills+voice": 68888,
   "skills+shared": 70372,
   "skills+shared+voice": 71153,
   "non-chief": 56044,
-  "voice+non-chief": 58272,
+  "voice+non-chief": 57045,
   "shared+non-chief": 58309,
-  "shared+voice+non-chief": 60537,
+  "shared+voice+non-chief": 59310,
   "skills+non-chief": 58467,
   "skills+voice+non-chief": 60797,
   "skills+shared+non-chief": 60732,
@@ -127,7 +127,7 @@ const BUDGET_BASELINE: Record<string, number> = {
   "default+room": 58773,
   "non-chief+room": 50225,
   "skills+shared+voice+x+team+images": 78024,
-  "default+images": 68085,
+  "default+images": 66669,
   "skills+shared+voice+x+team+images+hosting": 79948,
   "default+hosting": 66516,
   "default+tools-off": 59963,
@@ -135,7 +135,7 @@ const BUDGET_BASELINE: Record<string, number> = {
   "default+room+board": 59817,
   "skills+teammates-off": 67719,
   "skills+shared+voice+x+team+images+hosting+video": 80172,
-  "default+video": 67627,
+  "default+video": 66276,
 };
 
 const RPC_PREFIX = '{"jsonrpc":"2.0","id":1,"result":';

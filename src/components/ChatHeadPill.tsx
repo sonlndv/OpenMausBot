@@ -17,6 +17,7 @@ import { sharedChatAudience } from "./TeamPrivateChatsLine";
 import { ThreadSwitcherPill, type ArchiveOpenThread } from "./ThreadSwitcherPill";
 import { useSelectThreadPane } from "./OpenPaneActions";
 import { UndoToast, useUndoToast } from "./UndoToast";
+import { MemoryLimitMark } from "./MemoryLimitMark";
 
 /** The factory title a new conversation starts with. */
 const UNTITLED = "New thread";
@@ -36,13 +37,14 @@ function privacyLabelOf(privacy: ChatHeadPrivacy): string | null {
   }
 }
 
-export function ChatHeadPill({ bot, avatar, privacy, onToggle, threadTitle, switcher = false }: {
+export function ChatHeadPill({ bot, avatar, privacy, onToggle, threadTitle, switcher = false, memoryAlert }: {
   bot: Bot;
   switcher?: boolean;
   avatar: Pick<ComponentProps<typeof BotAvatar>, "state" | "motion" | "motionKey" | "animated">;
   privacy: ChatHeadPrivacy;
   threadTitle?: string;
   onToggle: (open: boolean) => void;
+  memoryAlert?: string | null;
 }) {
   const pendingQueued = useStoreSelector((state) => state.pendingQueued);
   const composerFocused = useComposerFocused(bot.threadId);
@@ -59,6 +61,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, threadTitle, swit
       if (!selectPane(bot.id, threadId)) dispatch({ type: "switchTask", botId: bot.id, threadId });
     } });
   };
+  const memoryMark = memoryAlert && <MemoryLimitMark label={memoryAlert} onOpen={() => onToggle(true)} />;
   const notice = <UndoToast toast={toast} onDone={() => setToast(null)} />;
   const elsewhere = sidebarBotActivityTasks(bot, pendingQueued).filter((task) => task.threadId !== bot.threadId).length;
   const privacyLabel = privacyLabelOf(privacy);
@@ -75,7 +78,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, threadTitle, swit
       <span role="img" data-chathead-elsewhere aria-label={t("task.otherActivity", { count: elsewhere })} className="size-1.5 shrink-0 rounded-full bg-accent" />
     )}
   </>;
-  if (switcher) return <><ThreadSwitcherPill key={bot.id} bot={bot} avatar={face} badges={badges} onArchive={archive} />{notice}</>;
+  if (switcher) return <><ThreadSwitcherPill key={bot.id} bot={bot} avatar={face} badges={badges} onArchive={archive} />{memoryMark}{notice}</>;
 
   const title = bot.tasks?.find((task) => task.threadId === bot.threadId)?.title;
   // Simple mode calls an untitled conversation what it is, never a "thread".
@@ -94,6 +97,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, threadTitle, swit
           </span>
         )}
       </WorkspaceThreadPicker>
+      {memoryMark}
       {conversation && <>
         <ChevronRight size={12} aria-hidden="true" className="shrink-0 text-ink-tertiary rtl:-scale-x-100" />
         <WorkspaceThreadPicker key={bot.threadId} owner={bot} title={conversation} onArchive={archive} />

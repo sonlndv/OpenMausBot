@@ -26,6 +26,18 @@ export function pathForFile(file: File): string {
   return window.ogb?.getPathForFile?.(file) ?? "";
 }
 
+const THREAD_PANEL = "[data-thread-panel]";
+
+// The open thread panel under a point, or null for the main view. The drop overlay covers the
+// whole window, so the event target can't tell where the files were dropped; the point can.
+function threadPanelAt(x: number, y: number): Element | null {
+  for (const panel of document.querySelectorAll(THREAD_PANEL)) {
+    const r = panel.getBoundingClientRect();
+    if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return panel;
+  }
+  return null;
+}
+
 /** A file's place for a bot on this same computer: the desktop app on its own server, never one paired to another. */
 export function localPathForFile(file: File): string {
   return window.ogb?.remoteClient?.active === true ? "" : pathForFile(file);
@@ -89,6 +101,7 @@ export function ComposerAttachments({
       e.preventDefault();
       depth.current = 0;
       setDragging(false);
+      if (threadPanelAt(e.clientX, e.clientY) !== (anchor.current?.closest(THREAD_PANEL) ?? null)) return;
       const files = Array.from(e.dataTransfer?.files ?? []);
       const operation = Symbol("attachment-drop");
       pendingDrops.current.add(operation);
